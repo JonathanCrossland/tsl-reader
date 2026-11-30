@@ -23,8 +23,7 @@
             { label: 'Block types', url: '../examples/block-type-reference.tsl' },
             { label: 'Rich content blocks', url: '../examples/rich-content.tsl' },
             { label: 'Print layout & pages', url: '../examples/print-layout.tsl' },
-            { label: 'Comic Page', url: '../examples/comic-page.tsl' },
-            { label: 'Daisy Basic', url: '../examples/daisy-basic.tsl' }
+                { label: 'Daisy Basic', url: '../examples/daisy-basic.tsl' }
         ]
     };
 }(window));

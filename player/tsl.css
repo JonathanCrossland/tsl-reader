@@ -1205,6 +1205,15 @@
     letter-spacing: -0.01em;
 }
 
+/* Subtitle: deck or tagline under the title. */
+.tsl-block--subtitle {
+    font-size: 1.2em;
+    font-style: italic;
+    line-height: 1.3;
+    margin: -0.6em 0 1.2em;
+    color: var(--tsl-muted);
+}
+
 .tsl-block--h1 {
     font-size: 1.55em;
     font-weight: 700;
@@ -1999,6 +2008,14 @@ img[data-tsl-expand-image]:focus-visible {
     font-weight: 700;
     line-height: 1.15;
     margin: 0 0 1.2em;
+}
+
+.document-tsl .studio-lean-subtitle {
+    font-size: 1.2em;
+    font-style: italic;
+    line-height: 1.3;
+    margin: -0.8em 0 1.4em;
+    color: var(--tsl-muted);
 }
 
 .document-tsl .studio-lean-tsl h1,

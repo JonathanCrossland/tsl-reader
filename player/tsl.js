@@ -1203,6 +1203,8 @@
             // §6.1 Document title. Presentation is the common rules (align, cols, theme) plus
             // .tsl-block--title / .studio-lean-title in tsl.css; role=doc-title is semantics.
             title: {},
+            // Subtitle: deck or tagline under the title. Common rules only; role=doc-subtitle.
+            subtitle: {},
             // §6.3–6.5 Headings. number is the outline label ("1", "1.2"); spec/specification-0.1.tsl.
             h1: { number: { type: 'string', def: null, attr: 'data-heading-number', format: 'headingNumber' } },
             h2: { number: { type: 'string', def: null, attr: 'data-heading-number', format: 'headingNumber' } },
@@ -6816,14 +6818,16 @@
             stampBlockMeta(el, b);
             return el;
         }
-        var tag = type === 'title' ? 'h1' : (type === 'paragraph' ? 'p' : type);
-        if (!/^(title|paragraph|h1|h2|h3|quote)$/.test(type)) {
+        var tag = type === 'title' ? 'h1' : (type === 'paragraph' || type === 'subtitle' ? 'p' : type);
+        if (!/^(title|subtitle|paragraph|h1|h2|h3|quote)$/.test(type)) {
             tag = 'div';
         }
         el = document.createElement(tag);
         el.className = 'tsl-block tsl-block--' + type;
         if (type === 'title') {
             el.setAttribute('role', 'doc-title');
+        } else if (type === 'subtitle') {
+            el.setAttribute('role', 'doc-subtitle');
         }
         var inner = blockInlineHtml(b);
         if (type === 'paragraph') {
@@ -7729,6 +7733,13 @@
             }
             return '<h1' + leanTextRuleAttrs(block, 'studio-lean-title') + leanHeadingIdAttr(block) + '>' + t + '</h1>';
         }
+        if (type === 'subtitle') {
+            var st = leanInlineHtml(block.text, header, readMode);
+            if (!plainText(st)) {
+                return '';
+            }
+            return '<p' + leanTextRuleAttrs(block, 'studio-lean-subtitle') + ' role="doc-subtitle">' + st + '</p>';
+        }
         if (type === 'h1' || type === 'h2' || type === 'h3') {
             if (!plainText(block.text)) {
                 return '';
@@ -8419,6 +8430,8 @@
                     type = 'newpage';
                 } else if (!type && el.tagName === 'H1' && cls.indexOf(' studio-lean-title ') >= 0) {
                     type = 'title';
+                } else if (!type && cls.indexOf(' studio-lean-subtitle ') >= 0) {
+                    type = 'subtitle';
                 } else if (!type && /^H[1-3]$/.test(el.tagName)) {
                     type = el.tagName.toLowerCase();
                 } else if (!type && el.tagName === 'BLOCKQUOTE') {
