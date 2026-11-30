@@ -2413,9 +2413,7 @@ img[data-tsl-expand-image]:focus-visible {
 }
 
 @media print {
-    @page {
-        margin: 0;
-    }
+    /* @page size is injected dynamically from document trim (see updateTslPrintPageRule). */
 
     html[data-tsl-printing] .tsl-lab-fab-root,
     html[data-tsl-printing] .tsl-lab-float,

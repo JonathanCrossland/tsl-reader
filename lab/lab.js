@@ -1152,6 +1152,10 @@
 
     if (printBtn) {
         printBtn.addEventListener('click', function () {
+            if (TalesmithTsl.printDocument) {
+                TalesmithTsl.printDocument();
+                return;
+            }
             window.print();
         });
     }

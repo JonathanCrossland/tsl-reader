@@ -335,7 +335,7 @@
         "side": "any",
         "expanded": false,
         "cols": 2,
-        "text": "[PageNo]/[PageCount]"
+        "text": ""
       },
       {
         "id": "b179",

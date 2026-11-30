@@ -3381,6 +3381,14 @@
                     ul.setAttribute('data-list-type', listType);
                     if (type === 'bullet') {
                         applyBlockRules(ul, { type: 'bullet', bulletStyle: listType });
+                        /* Each bullet block is its own flow row/column, so ordinal lists must
+                           continue the count of the consecutive run (spec §6.9), as lean does. */
+                        if (ul.tagName === 'OL') {
+                            var runPos = bulletRunPosition(b, blocks, listType);
+                            if (runPos > 1) {
+                                ul.setAttribute('start', String(runPos));
+                            }
+                        }
                     }
                     col.appendChild(ul);
                 }
@@ -4101,19 +4109,120 @@
         return v === 'native' || v === 'scale' ? v : 'fit';
     }
 
-    function updateTslPrintPageRule(root) {
-        if (!root || typeof document === 'undefined') {
-            return;
+    function tslPrintTrimFromPage(page) {
+        if (!page || typeof page !== 'object') {
+            return null;
         }
-        var styles = getComputedStyle(root);
-        var w = (styles.getPropertyValue('--tsl-page-w') || '210mm').trim();
-        var h = (styles.getPropertyValue('--tsl-page-h') || '297mm').trim();
+        var trimIn = page.trimIn;
+        if (trimIn && typeof trimIn === 'object') {
+            var iw = trimIn.width != null ? trimIn.width : trimIn.w;
+            var ih = trimIn.height != null ? trimIn.height : trimIn.h;
+            if (iw != null && ih != null && isFinite(Number(iw)) && isFinite(Number(ih))) {
+                return { w: Number(iw) + 'in', h: Number(ih) + 'in' };
+            }
+        }
+        var trimMM = page.trimMM;
+        if (trimMM && typeof trimMM === 'object'
+            && trimMM.width != null && trimMM.height != null
+            && isFinite(Number(trimMM.width)) && isFinite(Number(trimMM.height))) {
+            return { w: Number(trimMM.width) + 'mm', h: Number(trimMM.height) + 'mm' };
+        }
+        return null;
+    }
+
+    function tslPrintTrimFromRoot(root) {
+        if (!root) {
+            return null;
+        }
+        var host = root.parentElement;
+        while (host) {
+            if (host._tslParsed && host._tslParsed.header && host._tslParsed.header.page) {
+                var fromHost = tslPrintTrimFromPage(host._tslParsed.header.page);
+                if (fromHost) {
+                    return fromHost;
+                }
+            }
+            if (host._tslParsedEnvelope && host._tslParsedEnvelope.header
+                && host._tslParsedEnvelope.header.page) {
+                var fromEnv = tslPrintTrimFromPage(host._tslParsedEnvelope.header.page);
+                if (fromEnv) {
+                    return fromEnv;
+                }
+            }
+            host = host.parentElement;
+        }
+        if (typeof getComputedStyle === 'function') {
+            var styles = getComputedStyle(root);
+            var cw = (styles.getPropertyValue('--tsl-page-w') || '').trim();
+            var ch = (styles.getPropertyValue('--tsl-page-h') || '').trim();
+            if (cw && ch) {
+                return { w: cw, h: ch };
+            }
+        }
+        return null;
+    }
+
+    function resolveTslPrintPageSize(root) {
+        var fromRoot = tslPrintTrimFromRoot(root);
+        if (fromRoot) {
+            return fromRoot;
+        }
+        var header = getActiveTslHeader();
+        var fromHeader = header && header.page ? tslPrintTrimFromPage(header.page) : null;
+        if (fromHeader) {
+            return fromHeader;
+        }
+        return { w: '210mm', h: '297mm' };
+    }
+
+    /**
+     * Inject a top-level @page size from the document trim. Chrome/Edge are more
+     * likely to honour size when this is set as a bare @page rule immediately
+     * before window.print() (not only nested under @media print).
+     */
+    function updateTslPrintPageRule(root) {
+        if (typeof document === 'undefined') {
+            return null;
+        }
+        var size = resolveTslPrintPageSize(root || document.querySelector('.tsl-root'));
         if (!tslPrintPageStyleEl) {
             tslPrintPageStyleEl = document.createElement('style');
             tslPrintPageStyleEl.setAttribute('data-tsl-print-page', '');
             document.head.appendChild(tslPrintPageStyleEl);
         }
-        tslPrintPageStyleEl.textContent = '@media print{@page{size:' + w + ' ' + h + ';margin:0;}}';
+        tslPrintPageStyleEl.textContent = '@page{size:' + size.w + ' ' + size.h + ';margin:0;}';
+        tslPrintPageStyleEl.setAttribute('data-tsl-print-w', size.w);
+        tslPrintPageStyleEl.setAttribute('data-tsl-print-h', size.h);
+        return size;
+    }
+
+    function prepareTslPrint() {
+        if (typeof document === 'undefined') {
+            return null;
+        }
+        document.documentElement.setAttribute('data-tsl-printing', '1');
+        var roots = document.querySelectorAll ? document.querySelectorAll('.tsl-root') : [];
+        var primary = roots[0] || null;
+        var size = updateTslPrintPageRule(primary);
+        Array.prototype.forEach.call(roots, function (root) {
+            root.setAttribute('data-tsl-print-all', '1');
+            updateTslPrintPageRule(root);
+            if (typeof root._tslPagerPreparePrint === 'function') {
+                root._tslPagerPreparePrint();
+            } else if (typeof root._tslPagerClearStage === 'function') {
+                root._tslPagerClearStage();
+            }
+        });
+        return size;
+    }
+
+    /** Set @page from the open document trim, then open the print dialog. */
+    function printDocument() {
+        prepareTslPrint();
+        if (typeof window !== 'undefined' && typeof window.print === 'function') {
+            window.print();
+        }
+        return true;
     }
 
     function bindTslPrintLifecycle() {
@@ -4122,7 +4231,8 @@
         }
         tslPrintBound = true;
         window.addEventListener('beforeprint', function () {
-            document.documentElement.setAttribute('data-tsl-printing', '1');
+            /* Ctrl/Cmd+P and host print buttons: lock @page size before layout. */
+            var size = prepareTslPrint();
             rerenderAllTslMounts();
             if (!document.querySelectorAll) {
                 return;
@@ -4136,6 +4246,9 @@
                     root._tslPagerClearStage();
                 }
             });
+            if (size) {
+                updateTslPrintPageRule(document.querySelector('.tsl-root'));
+            }
         });
         window.addEventListener('afterprint', function () {
             document.documentElement.removeAttribute('data-tsl-printing');
@@ -8773,6 +8886,9 @@
         bindInDocumentAnchorClicks: bindInDocumentAnchorClicks,
         bindFootnoteClicks: bindFootnoteClicks,
         bindTslExpandOverlays: bindTslExpandOverlays,
+        updateTslPrintPageRule: updateTslPrintPageRule,
+        prepareTslPrint: prepareTslPrint,
+        printDocument: printDocument,
         /* Spec ruleset (spec/tsl-spec.tsl §5): validate a block / map it to CSS rule classes. */
         blockRules: TSL_BLOCK_RULES,
         defineBlockRules: defineBlockRules,
