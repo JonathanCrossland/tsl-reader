@@ -3270,7 +3270,7 @@
         "type": "paragraph",
         "align": "left",
         "theme": null,
-        "text": "Laydown in `source`. Commands keep the count inside the brackets: space-count for indent, hyphen, dot, underscore, tilde, pipe, equals; backslash-count for a new line (`[\\1]`) or stanza (`[\\3]`). Enter in Studio inserts `[\\1]`. Markdown bold and italic apply per line. Block type: `poetry`.",
+        "text": "Laydown in `source`. Commands keep the count inside the brackets: space-count for indent (`[ 4]`, or `[sp6]`), hyphen, dot leader, underscore, tilde, pipe and equals runs, backslash-count for a line break (`[\\1]`), a stanza gap (`[\\3]`) and an omitted count (`[\\]`). A backslash before a bracket keeps it literal (`\\[ledger]`). Markdown bold and italic apply per line. Enter in Studio inserts `[\\1]`. Block type: `poetry`.",
         "cols": 2
       },
       {
@@ -3278,7 +3278,7 @@
         "type": "code",
         "align": "left",
         "theme": null,
-        "text": "{\n  \"type\": \"poetry\",\n  \"source\": \"***The sea*** *does not* *remember*[\\\\1]\\nmy name, though it repeats[\\\\1]\\nit every night[\\\\1]\\nlike a tide\",\n  \"sourceExpanded\": false\n}",
+        "text": "{\n  \"type\": \"poetry\",\n  \"source\": \"***The sea*** *does not* *remember*[\\\\1]\\n[ 4]my name, though it repeats[\\\\1]\\n[sp6]it every night[\\\\3]\\n[ 8]like a tide[\\\\1]\\n*Low water* [.16] 03:14[\\\\1]\\n[ 4][-8] *gleams* [-8][\\\\1]\\n[ 8][~6] foam on the shingle [~6][\\\\1]\\n[ 4][_10]*held*[_10][\\\\3]\\nthe tide keeps \\\\[ledger] of us[\\\\1]\\n[ 4]no more[\\\\]\",\n  \"sourceExpanded\": false\n}",
         "caption": "JSON for poetry block",
         "cols": 2
       },
@@ -3288,7 +3288,7 @@
         "align": "left",
         "theme": null,
         "cols": 2,
-        "source": "***The sea*** *does not* *remember*[\\1]\nmy name, though it repeats[\\1]\nit every night[\\1]\nlike a tide",
+        "source": "***The sea*** *does not* *remember*[\\1]\n[ 4]my name, though it repeats[\\1]\n[sp6]it every night[\\3]\n[ 8]like a tide[\\1]\n*Low water* [.16] 03:14[\\1]\n[ 4][-8] *gleams* [-8][\\1]\n[ 8][~6] foam on the shingle [~6][\\1]\n[ 4][_10]*held*[_10][\\3]\nthe tide keeps \\[ledger] of us[\\1]\n[ 4]no more[\\]",
         "sourceExpanded": false
       },
       {

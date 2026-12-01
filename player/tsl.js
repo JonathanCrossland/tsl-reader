@@ -627,6 +627,19 @@
         tslFnCtx.occIndex = 0;
     }
 
+    /* A sliced paged render resumes after other renders may have reset tslFnCtx. */
+    function snapshotFootnoteRender() {
+        return { blocks: tslFnCtx.blocks, items: tslFnCtx.items, occMap: tslFnCtx.occMap };
+    }
+
+    function restoreFootnoteRender(state) {
+        tslFnCtx.blocks = state.blocks;
+        tslFnCtx.items = state.items;
+        tslFnCtx.occMap = state.occMap;
+        tslFnCtx.currentBlock = null;
+        tslFnCtx.occIndex = 0;
+    }
+
     function withFootnoteBlock(block, fn) {
         var prevBlock = tslFnCtx.currentBlock;
         var prevIdx = tslFnCtx.occIndex;
@@ -1723,6 +1736,14 @@
     var TSL_COMPACT_PAGER_MAX_WIDTH_PX = 899;
     /** Subtracted from measured body budget so pagination stays inside the footer (subpixel/fonts). */
     var TSL_PAGE_FLOW_SLACK_PX = 3;
+    /** Progressive mounts (data-tsl-progressive): pages shown before the rest paginates. */
+    var TSL_PREVIEW_PAGES = 2;
+    /** Main-thread budget per pagination slice, so input and paint stay responsive. */
+    var TSL_PAGINATE_SLICE_MS = 40;
+
+    function tslNow() {
+        return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    }
 
     /**
      * Inner width of the body column from trim and margin spec (px). Pure geometry.
@@ -1956,7 +1977,6 @@
         }
         var n = parseFloat(m[1]);
         var unit = m[2];
-        var rootFont = parseFloat(getComputedStyle(root).fontSize) || 16;
         if (unit === 'mm') {
             return n * (96 / 25.4);
         }
@@ -1964,7 +1984,7 @@
             return n * (96 / 72);
         }
         if (unit === 'rem' || unit === 'em') {
-            return n * rootFont;
+            return n * (parseFloat(getComputedStyle(root).fontSize) || 16);
         }
         return n;
     }
@@ -2464,7 +2484,10 @@
             prevBtn.disabled = state.index <= 0;
             nextBtn.disabled = state.index >= steps.length - 1;
             status.textContent = (view === 'spread' ? 'Spread ' : 'Page ')
-                + (state.index + 1) + ' of ' + steps.length;
+                + (state.index + 1)
+                + (root.hasAttribute('data-tsl-paginating')
+                    ? ' \u00b7 loading more pages\u2026'
+                    : ' of ' + steps.length);
             syncPagerStatusVisibility();
             syncMobileCarousel(steps);
             syncCompactPagerChrome();
@@ -3102,8 +3125,6 @@
             root.setAttribute('data-tsl-compact-pager', '1');
         }
 
-        var pagesEl = document.createElement('div');
-        pagesEl.className = 'tsl-pages';
         var measurePage = document.createElement('section');
         measurePage.className = 'tsl-page tsl-measure-page';
         measurePage.setAttribute('data-tsl-side', 'any');
@@ -3268,10 +3289,30 @@
 
         var current = null;
         var mmPx = 96 / 25.4;
+        /* measureBody is shared by every probe; measureGen changes whenever it is cleared so
+           the incremental page copy used by fitsOnPage knows when to rebuild. */
+        var measureGen = 0;
+        var measureChromeKey = null;
+        var flowMeasure = null;
 
-        /** Body budget: trim page minus header/footer chrome (footer is the floor for flow). */
+        /**
+         * Body budget: trim page minus header/footer chrome (footer is the floor for flow).
+         * Returns true when the measure page chrome changed (body budget may differ).
+         */
         function syncMeasurePageForSide(side, pg) {
             var s = side || (pg && pg.side) || (current && current.side) || 'any';
+            var keyPageNo = pg && pg.pageNo != null ? pg.pageNo : 1;
+            var keyHdr = (pg && pg.header) || pickSide(headerState, s);
+            var keyFtr = (pg && pg.footer) || pickSide(footerState, s);
+            if (measureChromeKey
+                && measureChromeKey.side === s
+                && measureChromeKey.pageNo === keyPageNo
+                && measureChromeKey.hdr === keyHdr
+                && measureChromeKey.ftr === keyFtr
+                && measureChromeKey.runningHeader === runningHeader) {
+                return false;
+            }
+            measureChromeKey = { side: s, pageNo: keyPageNo, hdr: keyHdr, ftr: keyFtr, runningHeader: runningHeader };
             measurePage.setAttribute('data-tsl-side', s);
             measurePage.style.width = pageTrimWidthPx() + 'px';
             measurePage.style.height = page.trimMM.height + 'mm';
@@ -3298,17 +3339,20 @@
             measureBody.style.width = innerW + 'px';
             measureBody.style.maxWidth = innerW + 'px';
             measureBody.style.overflow = 'hidden';
+            return true;
         }
 
         function measureBodyBudgetPx(side, pg) {
             syncMeasurePageForSide(side, pg);
             measureBody.innerHTML = '';
+            measureGen += 1;
             return Math.max(pageFlowMinBodyBudgetPx(), measureBody.clientHeight);
         }
 
         function prepareMeasureBodyStack(side, pg) {
             syncMeasurePageForSide(side, pg);
             measureBody.innerHTML = '';
+            measureGen += 1;
             var budget = Math.max(pageFlowMinBodyBudgetPx(), measureBody.clientHeight);
             var stack = document.createElement('div');
             stack.className = 'tsl-measure-stack';
@@ -3320,19 +3364,50 @@
             return { budget: budget, stack: stack };
         }
 
+        /**
+         * Measure stack holding a copy of pg.body. Page bodies only grow while paginating,
+         * so rows added since the last probe are appended instead of re-cloning the page.
+         */
+        function syncFlowMeasure(pg) {
+            var nodes = pg.body.childNodes;
+            var fm = flowMeasure;
+            var valid = !syncMeasurePageForSide(pg.side, pg)
+                && fm && fm.pg === pg && fm.gen === measureGen && fm.sources.length <= nodes.length;
+            var i;
+            if (valid) {
+                for (i = 0; i < fm.sources.length; i += 1) {
+                    if (fm.sources[i] !== nodes[i]) {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if (!valid) {
+                var shell = prepareMeasureBodyStack(pg.side, pg);
+                fm = flowMeasure = { pg: pg, gen: measureGen, sources: [], stack: shell.stack, budget: shell.budget };
+            }
+            for (i = fm.sources.length; i < nodes.length; i += 1) {
+                fm.stack.appendChild(nodes[i].cloneNode(true));
+                fm.sources.push(nodes[i]);
+            }
+            return fm;
+        }
+
         /** True when existing page body plus optional row fits above the page footer. */
         function fitsOnPage(pg, extraRow) {
             if (!pg) {
                 return true;
             }
-            var shell = prepareMeasureBodyStack(pg.side, pg);
-            Array.prototype.forEach.call(pg.body.childNodes, function (node) {
-                shell.stack.appendChild(node.cloneNode(true));
-            });
-            if (extraRow) {
-                shell.stack.appendChild(extraRow.cloneNode(true));
+            var fm = syncFlowMeasure(pg);
+            var probe = extraRow || null;
+            if (probe) {
+                fm.stack.appendChild(probe);
             }
-            return pageFlowFitsHeight(shell.stack.scrollHeight, shell.budget);
+            var height = fm.stack.scrollHeight;
+            if (probe) {
+                fm.stack.removeChild(probe);
+            }
+            return pageFlowFitsHeight(height, fm.budget);
         }
 
         function measureRowHeight(row, side, pg) {
@@ -3825,17 +3900,22 @@
                 var maxH = measureBodyBudgetPx(current.side, current);
                 var remain = allEntries.length - entryIdx;
                 var best = entryIdx + 1;
-                for (var n = 1; n <= remain; n += 1) {
+                var lo = 1;
+                var hi = remain;
+                while (lo <= hi) {
+                    var n = Math.floor((lo + hi) / 2);
                     var trySlice = allEntries.slice(entryIdx, entryIdx + n);
                     var tryBy = {};
                     trySlice.forEach(function (e) {
                         tryBy[e.id] = dummyPageBy[e.id];
                     });
                     var h = measureTocNavRowHeight(b, trySlice, tryBy, current.side);
-                    if (!pageFlowFitsHeight(h, maxH)) {
-                        break;
+                    if (pageFlowFitsHeight(h, maxH)) {
+                        best = entryIdx + n;
+                        lo = n + 1;
+                    } else {
+                        hi = n - 1;
                     }
-                    best = entryIdx + n;
                 }
                 var chunk = allEntries.slice(entryIdx, best);
                 appendTocNavRowToPage(b, chunk, null);
@@ -3844,163 +3924,262 @@
             }
         }
 
-        while (bi < blocks.length) {
-            var b = blocks[bi];
-            if (!b || !b.type) {
-                bi += 1;
-                continue;
-            }
-            var type = b.type;
-            if (type === 'pageheader') {
-                headerState[blockChromeSide(b)] = b;
-                ensurePage();
-                current.endBlockIndex = bi;
-                refreshCurrentPageChrome();
-                applyRunningChromeFromTimeline(current);
-                bi += 1;
-                continue;
-            }
-            if (type === 'pagefooter') {
-                footerState[blockChromeSide(b)] = b;
-                ensurePage();
-                current.endBlockIndex = bi;
-                refreshCurrentPageChrome();
-                applyRunningChromeFromTimeline(current);
-                bi += 1;
-                continue;
-            }
-            if (type === 'newpage') {
-                current = startPage();
-                bi += 1;
-                continue;
-            }
-            if (type === 'front-cover' || type === 'full-page' || type === 'comic-page') {
-                current = startPage({ fullBleed: type === 'front-cover' || type === 'comic-page' });
-                var bleedRow = document.createElement('div');
-                bleedRow.className = 'tsl-row tsl-row--full';
-                var bleedCol = document.createElement('div');
-                bleedCol.className = 'tsl-col';
-                bleedCol.appendChild(renderBlock(b, blockRenderCtx));
-                bleedRow.appendChild(bleedCol);
-                current.body.appendChild(bleedRow);
-                current = null;
-                bi += 1;
-                continue;
-            }
-            if (type === 'toc') {
-                appendPaginatedTocBlock(b);
-                bi += 1;
-                continue;
-            }
-            if (type === 'image-index' || type === 'manuscript-title') {
-                appendFlowRow([b], 'full');
-                var markerPage = pages[pages.length - 1];
-                if (markerPage && type === 'image-index') {
-                    markerPage.imageIndexBlock = b;
+        /** Flow blocks onto pages; returns false when shouldYield() asks to pause (resume later). */
+        function paginateBlocks(shouldYield) {
+            while (bi < blocks.length) {
+                if (shouldYield && shouldYield()) {
+                    return false;
                 }
-                bi += 1;
-                continue;
-            }
-            if (type === 'paywall') {
-                appendFlowRow([b], 'full');
-                bi += 1;
-                continue;
-            }
-            if (type === 'document') {
-                bi += 1;
-                continue;
-            }
-            if (/^h[1-3]$/.test(type) || type === 'title') {
-                var ht = plainText(b.text);
-                if (ht) {
-                    runningHeader = ht;
-                }
-            }
-
-            if (blockLayoutCols(b) === 1) {
-                var run = [b];
-                bi += 1;
-                while (bi < blocks.length && blockLayoutCols(blocks[bi]) === 1 && !breaksColRun(blocks[bi])) {
-                    run.push(blocks[bi]);
+                var b = blocks[bi];
+                if (!b || !b.type) {
                     bi += 1;
+                    continue;
                 }
-                var rk = 0;
-                while (rk < run.length) {
-                    var pair = run.slice(rk, rk + 2);
-                    rk += pair.length;
-                    appendFlowRow(pair, pair.length === 2 ? 'two' : 'one');
+                var type = b.type;
+                if (type === 'pageheader') {
+                    headerState[blockChromeSide(b)] = b;
+                    ensurePage();
+                    current.endBlockIndex = bi;
+                    refreshCurrentPageChrome();
+                    applyRunningChromeFromTimeline(current);
+                    bi += 1;
+                    continue;
                 }
-                continue;
-            }
+                if (type === 'pagefooter') {
+                    footerState[blockChromeSide(b)] = b;
+                    ensurePage();
+                    current.endBlockIndex = bi;
+                    refreshCurrentPageChrome();
+                    applyRunningChromeFromTimeline(current);
+                    bi += 1;
+                    continue;
+                }
+                if (type === 'newpage') {
+                    current = startPage();
+                    bi += 1;
+                    continue;
+                }
+                if (type === 'front-cover' || type === 'full-page' || type === 'comic-page') {
+                    current = startPage({ fullBleed: type === 'front-cover' || type === 'comic-page' });
+                    var bleedRow = document.createElement('div');
+                    bleedRow.className = 'tsl-row tsl-row--full';
+                    var bleedCol = document.createElement('div');
+                    bleedCol.className = 'tsl-col';
+                    bleedCol.appendChild(renderBlock(b, blockRenderCtx));
+                    bleedRow.appendChild(bleedCol);
+                    current.body.appendChild(bleedRow);
+                    current = null;
+                    bi += 1;
+                    continue;
+                }
+                if (type === 'toc') {
+                    appendPaginatedTocBlock(b);
+                    bi += 1;
+                    continue;
+                }
+                if (type === 'image-index' || type === 'manuscript-title') {
+                    appendFlowRow([b], 'full');
+                    var markerPage = pages[pages.length - 1];
+                    if (markerPage && type === 'image-index') {
+                        markerPage.imageIndexBlock = b;
+                    }
+                    bi += 1;
+                    continue;
+                }
+                if (type === 'paywall') {
+                    appendFlowRow([b], 'full');
+                    bi += 1;
+                    continue;
+                }
+                if (type === 'document') {
+                    bi += 1;
+                    continue;
+                }
+                if (/^h[1-3]$/.test(type) || type === 'title') {
+                    var ht = plainText(b.text);
+                    if (ht) {
+                        runningHeader = ht;
+                    }
+                }
 
-            appendFlowRow([b], 'full');
-            bi += 1;
+                if (blockLayoutCols(b) === 1) {
+                    var run = [b];
+                    bi += 1;
+                    while (bi < blocks.length && blockLayoutCols(blocks[bi]) === 1 && !breaksColRun(blocks[bi])) {
+                        run.push(blocks[bi]);
+                        bi += 1;
+                    }
+                    var rk = 0;
+                    while (rk < run.length) {
+                        var pair = run.slice(rk, rk + 2);
+                        rk += pair.length;
+                        appendFlowRow(pair, pair.length === 2 ? 'two' : 'one');
+                    }
+                    continue;
+                }
+
+                appendFlowRow([b], 'full');
+                bi += 1;
+            }
+            return true;
         }
-        pages = pages.filter(function (p) { return p.body.childNodes.length > 0; });
-        pages.forEach(function (pg) {
+
+        /** Page sections (running chrome, spreads) for laid-out pages; pageCount fills [PageCount]. */
+        function composePagesEl(pageList, pageCount) {
+            var pagesEl = document.createElement('div');
+            pagesEl.className = 'tsl-pages';
+            var spreadEl = null;
+            pageList.forEach(function (pg) {
+                var section = document.createElement('section');
+                section.className = 'tsl-page';
+                section.setAttribute('data-tsl-side', pg.side);
+                if (pg.pageNo != null) {
+                    section.setAttribute('data-tsl-page-no', String(pg.pageNo));
+                }
+                if (pg.fullBleed) {
+                    section.setAttribute('data-tsl-full-bleed', '1');
+                }
+                var ctx = {
+                    pageNo: pg.pageNo,
+                    pageCount: pageCount,
+                    side: pg.side,
+                    values: values,
+                    runningHeader: pageFieldRunningHeader(pg)
+                };
+                if (pg.header && !pg.fullBleed) {
+                    section.appendChild(renderRegion(pg.header, 'header', page.headerRule, ctx, readMode));
+                }
+                section.appendChild(pg.body);
+                if (readMode) {
+                    resolveFieldsIn(pg.body, ctx);
+                }
+                if (pg.footer && !pg.fullBleed) {
+                    section.appendChild(renderRegion(pg.footer, 'footer', page.footerRule, ctx, readMode));
+                }
+                if (layoutMode === 'pages' && (pg.side === 'left' || pg.side === 'right')) {
+                    if (pg.side === 'left' || !spreadEl) {
+                        spreadEl = document.createElement('div');
+                        spreadEl.className = 'tsl-spread';
+                        pagesEl.appendChild(spreadEl);
+                    }
+                    spreadEl.appendChild(section);
+                    if (pg.side === 'right') {
+                        spreadEl = null;
+                    }
+                } else {
+                    spreadEl = null;
+                    pagesEl.appendChild(section);
+                }
+            });
+            return pagesEl;
+        }
+
+        function bindPagedRoot(targetRoot, pagesEl) {
+            targetRoot.appendChild(pagesEl);
+            applyReadingPrefs(targetRoot);
+            if (layoutMode === 'pages') {
+                attachPagePager(targetRoot, pagesEl);
+                if (tslCompactPagerHost()) {
+                    attachCompactRepaginateHook(mount, targetRoot);
+                }
+            }
+            bindInDocumentAnchorClicks(targetRoot);
+            bindFootnoteClicks(targetRoot);
+            bindTslExpandOverlays(targetRoot);
+            updateTslPrintPageRule(targetRoot);
+            bindTslPrintLifecycle();
+            syncMountHostLayout(mount);
+        }
+
+        function finishPagination(targetRoot, stepIndex) {
+            pages = pages.filter(function (p) { return p.body.childNodes.length > 0; });
+            pages.forEach(function (pg) {
+                applyRunningChromeFromTimeline(pg);
+            });
+            resolveRunningHeadersOnPages(pages);
+            refreshIndexBlocksInPages(pages, blocks);
+            targetRoot.removeAttribute('data-tsl-paginating');
+            bindPagedRoot(targetRoot, composePagesEl(pages, pages.length));
+            if (stepIndex > 0 && typeof targetRoot._tslPagerGoToIndex === 'function') {
+                targetRoot._tslPagerGoToIndex(stepIndex);
+            }
+            notifyTslRender(mount, 'complete', targetRoot);
+            return targetRoot;
+        }
+
+        if (!tslMountProgressive(mount)) {
+            paginateBlocks(null);
+            return finishPagination(root, 0);
+        }
+
+        /* Progressive: show the first pages as soon as they are laid out, paginate the
+           rest in time slices, then swap in a root with the complete pager. */
+        var job = {};
+        mount._tslRenderJob = job;
+        if (mount.getAttribute('aria-busy') !== 'true') {
+            notifyTslRender(mount, 'start', root);
+        }
+        var fnState = snapshotFootnoteRender();
+
+        function closedPages() {
+            return pages.filter(function (p) { return p !== current && p.body.childNodes.length > 0; });
+        }
+
+        if (paginateBlocks(function () { return closedPages().length >= TSL_PREVIEW_PAGES; })) {
+            return finishPagination(root, 0);
+        }
+
+        var previewPages = closedPages().slice(0, TSL_PREVIEW_PAGES).map(function (pg) {
+            return {
+                side: pg.side,
+                physical: pg.physical,
+                pageNo: pg.pageNo,
+                fullBleed: pg.fullBleed,
+                endBlockIndex: pg.endBlockIndex,
+                header: pg.header,
+                footer: pg.footer,
+                tocSlice: pg.tocSlice,
+                tocBlock: pg.tocBlock,
+                imageIndexBlock: pg.imageIndexBlock,
+                body: pg.body.cloneNode(true)
+            };
+        });
+        previewPages.forEach(function (pg) {
             applyRunningChromeFromTimeline(pg);
         });
-        resolveRunningHeadersOnPages(pages);
-        refreshIndexBlocksInPages(pages, blocks);
-        var pageCount = pages.length;
-        var spreadEl = null;
-        pages.forEach(function (pg) {
-            var section = document.createElement('section');
-            section.className = 'tsl-page';
-            section.setAttribute('data-tsl-side', pg.side);
-            if (pg.pageNo != null) {
-                section.setAttribute('data-tsl-page-no', String(pg.pageNo));
-            }
-            if (pg.fullBleed) {
-                section.setAttribute('data-tsl-full-bleed', '1');
-            }
-            var ctx = {
-                pageNo: pg.pageNo,
-                pageCount: pageCount,
-                side: pg.side,
-                values: values,
-                runningHeader: pageFieldRunningHeader(pg)
-            };
-            if (pg.header && !pg.fullBleed) {
-                section.appendChild(renderRegion(pg.header, 'header', page.headerRule, ctx, readMode));
-            }
-            section.appendChild(pg.body);
-            if (readMode) {
-                resolveFieldsIn(pg.body, ctx);
-            }
-            if (pg.footer && !pg.fullBleed) {
-                section.appendChild(renderRegion(pg.footer, 'footer', page.footerRule, ctx, readMode));
-            }
-            if (layoutMode === 'pages' && (pg.side === 'left' || pg.side === 'right')) {
-                if (pg.side === 'left' || !spreadEl) {
-                    spreadEl = document.createElement('div');
-                    spreadEl.className = 'tsl-spread';
-                    pagesEl.appendChild(spreadEl);
-                }
-                spreadEl.appendChild(section);
-                if (pg.side === 'right') {
-                    spreadEl = null;
-                }
-            } else {
-                spreadEl = null;
-                pagesEl.appendChild(section);
-            }
-        });
+        resolveRunningHeadersOnPages(previewPages);
+        refreshIndexBlocksInPages(previewPages, blocks);
+        root.setAttribute('data-tsl-paginating', '1');
+        bindPagedRoot(root, composePagesEl(previewPages, '\u2026'));
+        notifyTslRender(mount, 'preview', root);
 
-        root.appendChild(pagesEl);
-        applyReadingPrefs(root);
-        if (layoutMode === 'pages') {
-            attachPagePager(root, pagesEl);
-            if (tslCompactPagerHost()) {
-                attachCompactRepaginateHook(mount, root);
+        function continuePagination() {
+            if (mount._tslRenderJob !== job || !root.isConnected) {
+                return;
             }
+            restoreFootnoteRender(fnState);
+            var deadline = tslNow() + TSL_PAGINATE_SLICE_MS;
+            var finished;
+            try {
+                finished = paginateBlocks(function () { return tslNow() >= deadline; });
+            } catch (err) {
+                root.removeAttribute('data-tsl-paginating');
+                notifyTslRender(mount, 'complete', root);
+                throw err;
+            }
+            if (!finished) {
+                setTimeout(continuePagination, 0);
+                return;
+            }
+            var stepIndex = typeof root._tslPagerInfo === 'function' ? root._tslPagerInfo().index : 0;
+            if (root._tslPagerResizeObs) {
+                root._tslPagerResizeObs.disconnect();
+            }
+            var finalRoot = root.cloneNode(false);
+            mount.replaceChild(finalRoot, root);
+            finishPagination(finalRoot, stepIndex);
         }
-        bindInDocumentAnchorClicks(root);
-        bindFootnoteClicks(root);
-        bindTslExpandOverlays(root);
-        updateTslPrintPageRule(root);
-        bindTslPrintLifecycle();
-        syncMountHostLayout(mount);
+        setTimeout(continuePagination, 0);
         return root;
     }
 
@@ -4284,6 +4463,48 @@
             mountLeanHtml(wrap, readerArticle._tslParsedEnvelope);
         }
         return findTslLeanArticle(wrap);
+    }
+
+    /** Mounts opt in to progressive paging with data-tsl-progressive; printing always lays out in full. */
+    function tslMountProgressive(mount) {
+        return !!(mount && mount.hasAttribute && mount.hasAttribute('data-tsl-progressive'))
+            && !tslAuthorPrintLayout();
+    }
+
+    /**
+     * Render lifecycle on a mount: aria-busy while laying out, and a bubbling tsl:render
+     * event with detail.phase 'start' | 'preview' | 'complete' for host chrome.
+     */
+    function notifyTslRender(mount, phase, root) {
+        if (!mount || !mount.setAttribute) {
+            return;
+        }
+        if (phase === 'start') {
+            mount.setAttribute('aria-busy', 'true');
+        } else if (phase === 'complete') {
+            mount.removeAttribute('aria-busy');
+        }
+        if (typeof CustomEvent !== 'function' || !mount.dispatchEvent) {
+            return;
+        }
+        mount.dispatchEvent(new CustomEvent('tsl:render', {
+            bubbles: true,
+            detail: { phase: phase, root: root || null }
+        }));
+    }
+
+    /** Mark the mount busy, let the browser paint, then relayout (latest request wins). */
+    function remountTslMountDeferred(mount) {
+        var job = {};
+        mount._tslRenderJob = job;
+        notifyTslRender(mount, 'start', null);
+        requestAnimationFrame(function () {
+            setTimeout(function () {
+                if (mount._tslRenderJob === job && mount._tslParsed) {
+                    remountTslMount(mount, mount._tslParsed);
+                }
+            }, 0);
+        });
     }
 
     function layoutModeForDocument(header, blocks) {
@@ -4869,7 +5090,12 @@
     function refreshAllReadingPrefs(relayout) {
         if (relayout) {
             document.querySelectorAll('[data-tsl-mount]').forEach(function (mount) {
-                if (mount._tslParsed) {
+                if (!mount._tslParsed) {
+                    return;
+                }
+                if (tslMountProgressive(mount)) {
+                    remountTslMountDeferred(mount);
+                } else {
                     remountTslMount(mount, mount._tslParsed);
                 }
             });
@@ -8532,6 +8758,10 @@
         bindFootnoteClicks(article);
         bindTslExpandOverlays(article);
         syncMountHostLayout(mount);
+        if (mount.hasAttribute('data-tsl-mount')) {
+            mount._tslRenderJob = null;
+            notifyTslRender(mount, 'complete', article);
+        }
         return article;
     }
 

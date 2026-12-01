@@ -218,6 +218,47 @@ body {
     box-shadow: 0 0 0 3px var(--lab-accent-ring), var(--lab-shadow-md);
 }
 
+/* Busy (document opening or relayout): progress cursor and a spinning arc on the T ring. */
+@property --tsl-lab-busy-angle {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+}
+
+@keyframes tsl-lab-busy-spin {
+    to {
+        --tsl-lab-busy-angle: 360deg;
+    }
+}
+
+html[data-tsl-lab-busy],
+html[data-tsl-lab-busy] .tsl-lab-mount,
+html[data-tsl-lab-busy] .tsl-lab-mount * {
+    cursor: progress;
+}
+
+html[data-tsl-lab-busy] .tsl-lab-fab::before {
+    background: conic-gradient(
+        from var(--tsl-lab-busy-angle),
+        var(--lab-accent) 0 0.3turn,
+        transparent 0.3turn
+    );
+    animation: tsl-lab-busy-spin 0.9s linear infinite;
+}
+
+@media (max-width: 899px) {
+    html[data-tsl-lab-busy] .tsl-lab-fab-root.is-collapsed:not(.is-open) {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-tsl-lab-busy] .tsl-lab-fab::before {
+        animation: none;
+    }
+}
+
 .tsl-lab-fab-backdrop {
     position: fixed;
     inset: 0;

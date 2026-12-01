@@ -883,7 +883,7 @@
     }
 
     function persistReadingProgress() {
-        if (labRestoringProgress || !activeDocumentKey || !mount) {
+        if (labRestoringProgress || !activeDocumentKey || !mount || mountIsLayingOut()) {
             return;
         }
         var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
@@ -1176,6 +1176,41 @@
     });
     syncChromeTheme();
 
+    /** The player sets aria-busy on the mount until every page is laid out. */
+    function mountIsLayingOut() {
+        return !!mount && mount.getAttribute('aria-busy') === 'true';
+    }
+
+    /** Busy cursor and spinning T while a document opens or relayouts. */
+    function setLabBusy(on) {
+        document.documentElement.toggleAttribute('data-tsl-lab-busy', !!on);
+    }
+
+    var restoreAfterRender = false;
+
+    document.addEventListener('tsl:render', function (e) {
+        if (!mount || e.target !== mount) {
+            return;
+        }
+        var phase = e.detail && e.detail.phase;
+        if (phase === 'start') {
+            setLabBusy(true);
+            return;
+        }
+        if (phase !== 'complete') {
+            return;
+        }
+        setLabBusy(false);
+        var restore = restoreAfterRender;
+        restoreAfterRender = false;
+        requestAnimationFrame(function () {
+            wireLabReadProgress();
+            if (restore) {
+                requestAnimationFrame(restoreLabReadingPosition);
+            }
+        });
+    });
+
     function setStatus(msg, isError) {
         if (!status) {
             return;
@@ -1316,6 +1351,10 @@
         }
         lastParsed = parsed;
         clearLabDocHighlights();
+        if (loadDocumentProgress(activeDocumentKey)) {
+            labRestoringProgress = true;
+        }
+        restoreAfterRender = true;
         TalesmithTsl.display(mount, parsed);
         if (TalesmithTsl.syncMountHostLayout) {
             TalesmithTsl.syncMountHostLayout(mount);
@@ -1335,15 +1374,6 @@
             searchResultsEl.textContent = '';
         }
         setStatus('');
-        if (loadDocumentProgress(activeDocumentKey)) {
-            labRestoringProgress = true;
-        }
-        requestAnimationFrame(function () {
-            wireLabReadProgress();
-            requestAnimationFrame(function () {
-                restoreLabReadingPosition();
-            });
-        });
     }
 
     function openUrl(url) {
@@ -1358,6 +1388,7 @@
         }
         syncSampleSelect(url);
         setStatus('');
+        setLabBusy(true);
         fetch(url).then(function (res) {
             if (!res.ok) {
                 throw new Error('Could not load ' + url);
@@ -1366,6 +1397,7 @@
         }).then(function (text) {
             showText(text, url);
         }).catch(function (err) {
+            setLabBusy(false);
             setStatus(err.message || String(err), true);
         });
     }
@@ -1459,12 +1491,17 @@
                 sampleSelect.value = '';
             }
             var reader = new FileReader();
+            setLabBusy(true);
             reader.onload = function () {
                 try {
                     showText(String(reader.result || ''), file.name);
                 } catch (e) {
+                    setLabBusy(false);
                     setStatus(e.message || 'Invalid JSON', true);
                 }
+            };
+            reader.onerror = function () {
+                setLabBusy(false);
             };
             reader.readAsText(file);
         });
