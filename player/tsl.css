@@ -1040,6 +1040,12 @@
     min-height: 1.2em;
 }
 
+.tsl-region--header,
+.tsl-region--footer {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
 .tsl-region--header {
     margin-bottom: var(--tsl-row-gap);
     border-bottom: 1px solid transparent;
