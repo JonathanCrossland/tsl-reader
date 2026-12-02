@@ -873,14 +873,13 @@
 
     var LAYDOWN_LB = '\uE000';
     var LAYDOWN_MAX_REPEAT = 200;
-    var LAYDOWN_UNITS = ' -._~|=';
 
     function parseLaydownCommand(rest) {
         if (!rest || rest.charAt(0) !== '[' || rest.length < 3) {
             return null;
         }
         var unit = rest.charAt(1);
-        if (LAYDOWN_UNITS.indexOf(unit) < 0) {
+        if (unit === '\\') {
             return null;
         }
         var j = 2;
