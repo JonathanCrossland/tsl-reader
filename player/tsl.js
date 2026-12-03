@@ -1,6 +1,7 @@
 /**
  * Talesmith Lang (.tsl) — minimal player shim. Layout and typography are CSS (.tsl-*);
  * this script parses the file, resolves the header, and builds the page DOM.
+ * Copyright Jonathan Crossland
  */
 (function (global) {
     'use strict';
