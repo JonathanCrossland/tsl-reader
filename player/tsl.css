@@ -1552,7 +1552,9 @@ img[data-tsl-expand-image]:focus-visible {
     flex: 1;
     display: flex;
     flex-direction: column;
+    min-width: 0;
     min-height: 0;
+    max-width: 100%;
     padding: 0.75rem;
     box-sizing: border-box;
     pointer-events: none;
@@ -1602,7 +1604,10 @@ img[data-tsl-expand-image]:focus-visible {
 
 .tsl-expand-body {
     flex: 1;
+    min-width: 0;
     min-height: 0;
+    width: 100%;
+    max-width: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1637,7 +1642,10 @@ img[data-tsl-expand-image]:focus-visible {
 
 .tsl-expand-table-scroll {
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     height: 100%;
+    align-self: stretch;
     overflow: auto;
     background: var(--tsl-bg);
     border-radius: 0.35rem;
@@ -1646,9 +1654,14 @@ img[data-tsl-expand-image]:focus-visible {
     box-sizing: border-box;
 }
 
-.tsl-expand-table-inner {
-    width: max-content;
-    min-width: 100%;
+/* Fixed percentage columns plus width:max-content size the table to
+   (widest cell / column share). A 50% column then becomes half of a table
+   twice as wide as the longest line, and font zoom grows that width.
+   Fill the preview box so the right edge stays on the container. */
+.tsl-expand .tsl-expand-table-inner {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     table-layout: fixed;
     font-size: clamp(0.85rem, 1.6vw, 1rem);
 }

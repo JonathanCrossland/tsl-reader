@@ -39,6 +39,13 @@
     if (settings && TalesmithTsl.bindReadingPrefsUI) {
         TalesmithTsl.bindReadingPrefsUI(settings);
     }
+    if (TalesmithTsl.getReadingPrefs) {
+        var urlPrefs = TalesmithTsl.getReadingPrefs();
+        document.documentElement.setAttribute('data-tsl-reader-theme', urlPrefs.theme || 'light');
+        if (settings && TalesmithTsl.syncReadingPrefsUI) {
+            TalesmithTsl.syncReadingPrefsUI(settings);
+        }
+    }
 
     var printBtn = document.querySelector('[data-tsl-print]');
     var contentsPanel = document.querySelector('[data-tsl-lab-contents]');

@@ -4268,7 +4268,185 @@
         } catch (e) { /* private mode */ }
     }
 
-    function getReadingPrefs() {
+    /**
+     * Query params override the .tsl file and saved reader prefs for this visit,
+     * and the lab T menu reads the same values. layout=pages|paged|scroll is the
+     * layout switch; font, size, theme, width, pageFit, dyslexia, contrast, ruler
+     * match the menu. A layout param also overrides header.allowScrollMode.
+     */
+    var urlRenderState = null;
+
+    function urlFlag(value) {
+        if (value === '1' || value === 'true' || value === 'on' || value === 'yes') {
+            return true;
+        }
+        if (value === '0' || value === 'false' || value === 'off' || value === 'no') {
+            return false;
+        }
+        return null;
+    }
+
+    function parseUrlRenderOverrides() {
+        var empty = { values: {}, keys: {} };
+        if (typeof window === 'undefined' || !window.location || typeof URLSearchParams !== 'function') {
+            return empty;
+        }
+        var params;
+        try {
+            params = new URLSearchParams(window.location.search);
+        } catch (e) {
+            return empty;
+        }
+        var values = {};
+        var keys = {};
+        function take(paramName, key, normalize) {
+            if (keys[key] || !params.has(paramName)) {
+                return;
+            }
+            var raw = params.get(paramName);
+            var next = normalize(raw == null ? '' : String(raw).trim().toLowerCase());
+            if (next == null) {
+                return;
+            }
+            values[key] = next;
+            keys[key] = paramName;
+        }
+        take('layout', 'layout', function (v) {
+            if (v === 'scroll') {
+                return 'scroll';
+            }
+            if (v === 'pages' || v === 'paged' || v === 'page') {
+                return 'pages';
+            }
+            return null;
+        });
+        take('font', 'font', function (v) {
+            return v === 'serif' || v === 'sans' || v === 'mono' ? v : null;
+        });
+        take('size', 'size', function (v) {
+            var n = parseInt(v, 10);
+            return READER_SIZES.indexOf(n) >= 0 ? n : null;
+        });
+        take('theme', 'theme', function (v) {
+            return v === 'light' || v === 'sepia' || v === 'dark' ? v : null;
+        });
+        take('width', 'width', function (v) {
+            return v === 'narrow' || v === 'medium' || v === 'wide' ? v : null;
+        });
+        take('pageFit', 'pageFit', function (v) {
+            if (v === 'actual') {
+                return 'native';
+            }
+            return v === 'fit' || v === 'scale' || v === 'native' ? v : null;
+        });
+        function takeFlag(paramName, key) {
+            take(paramName, key, urlFlag);
+        }
+        takeFlag('dyslexia', 'dyslexiaFont');
+        takeFlag('dyslexiaFont', 'dyslexiaFont');
+        takeFlag('contrast', 'highContrast');
+        takeFlag('highContrast', 'highContrast');
+        take('contrast', 'highContrast', function (v) {
+            if (v === 'high') {
+                return true;
+            }
+            if (v === 'normal') {
+                return false;
+            }
+            return urlFlag(v);
+        });
+        take('highContrast', 'highContrast', function (v) {
+            if (v === 'high') {
+                return true;
+            }
+            if (v === 'normal') {
+                return false;
+            }
+            return urlFlag(v);
+        });
+        takeFlag('ruler', 'readingRuler');
+        takeFlag('readingRuler', 'readingRuler');
+        return { values: values, keys: keys };
+    }
+
+    function urlRenderStateNow() {
+        if (!urlRenderState) {
+            urlRenderState = parseUrlRenderOverrides();
+        }
+        return urlRenderState;
+    }
+
+    function urlForcedLayout() {
+        var layout = urlRenderStateNow().values.layout;
+        return layout === 'scroll' || layout === 'pages' ? layout : '';
+    }
+
+    function applyUrlReaderPrefs(prefs) {
+        var values = urlRenderStateNow().values;
+        if (values.font) {
+            prefs.font = values.font;
+        }
+        if (values.size) {
+            prefs.size = values.size;
+        }
+        if (values.theme) {
+            prefs.theme = values.theme;
+        }
+        if (values.width) {
+            prefs.width = values.width;
+        }
+        if (values.pageFit) {
+            prefs.pageFit = values.pageFit;
+        }
+        if (values.dyslexiaFont != null) {
+            prefs.dyslexiaFont = values.dyslexiaFont;
+        }
+        if (values.highContrast != null) {
+            prefs.highContrast = values.highContrast;
+        }
+        if (values.readingRuler != null) {
+            prefs.readingRuler = values.readingRuler;
+        }
+        return prefs;
+    }
+
+    function replaceUrlRenderParam(name, value) {
+        if (!name || typeof window === 'undefined' || !window.history || !window.location
+            || typeof window.history.replaceState !== 'function' || typeof URLSearchParams !== 'function') {
+            return;
+        }
+        var params = new URLSearchParams(window.location.search);
+        if (value == null || value === '') {
+            params.delete(name);
+        } else {
+            params.set(name, String(value));
+        }
+        var qs = params.toString();
+        window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+    }
+
+    function noteUrlRenderPref(key, value) {
+        var state = urlRenderStateNow();
+        if (!state.keys[key]) {
+            return;
+        }
+        state.values[key] = value;
+        var written = value;
+        if (key === 'dyslexiaFont' || key === 'highContrast' || key === 'readingRuler') {
+            written = value ? '1' : '0';
+        }
+        replaceUrlRenderParam(state.keys[key], written);
+    }
+
+    function clearUrlRenderOverrides() {
+        var state = urlRenderStateNow();
+        Object.keys(state.keys).forEach(function (key) {
+            replaceUrlRenderParam(state.keys[key], null);
+        });
+        urlRenderState = { values: {}, keys: {} };
+    }
+
+    function getStoredReadingPrefs() {
         var storedPrefs = loadStored(READER_PREFS_KEY, null);
         var p = storedPrefs == null
             ? readerDefaultPrefs()
@@ -4282,7 +4460,15 @@
         return p;
     }
 
+    function getReadingPrefs() {
+        return applyUrlReaderPrefs(Object.assign({}, getStoredReadingPrefs()));
+    }
+
     function getPageFit() {
+        var urlFit = urlRenderStateNow().values.pageFit;
+        if (urlFit === 'native' || urlFit === 'scale' || urlFit === 'fit') {
+            return urlFit;
+        }
         if (getTslLayout() === 'pages' && !readingPrefsStoredPageFitChosen()) {
             return 'scale';
         }
@@ -4583,11 +4769,18 @@
     }
 
     function getTslReadingCapabilities(header) {
-        return { allowScrollMode: tslHeaderAllowsScroll(header || getActiveTslHeader()) };
+        var allow = tslHeaderAllowsScroll(header || getActiveTslHeader());
+        if (urlRenderStateNow().keys.layout) {
+            allow = true;
+        }
+        return { allowScrollMode: allow };
     }
 
     function stampTslReadingCapabilities(header, root) {
         var allow = tslHeaderAllowsScroll(header);
+        if (urlRenderStateNow().keys.layout) {
+            allow = true;
+        }
         var flag = allow ? '1' : '0';
         var art = null;
         if (root) {
@@ -4602,7 +4795,7 @@
         }
         if (art) {
             art.setAttribute('data-tsl-allow-scroll', flag);
-            if (!allow && art.getAttribute('data-tsl-layout') === 'scroll') {
+            if (!allow && !urlForcedLayout() && art.getAttribute('data-tsl-layout') === 'scroll') {
                 art.setAttribute('data-tsl-layout', 'pages');
             }
             var shell = art.querySelector('.document-tsl');
@@ -4610,12 +4803,16 @@
                 shell.setAttribute('data-tsl-allow-scroll', flag);
             }
         }
-        if (!allow && loadStored(TSL_LAYOUT_KEY, 'pages') === 'scroll') {
+        if (!allow && !urlForcedLayout() && loadStored(TSL_LAYOUT_KEY, 'pages') === 'scroll') {
             saveStored(TSL_LAYOUT_KEY, 'pages');
         }
     }
 
     function getTslLayout() {
+        var forced = urlForcedLayout();
+        if (forced) {
+            return forced;
+        }
         if (!getTslReadingCapabilities().allowScrollMode) {
             return 'pages';
         }
@@ -5144,18 +5341,21 @@
             if (value === 'scroll' && !getTslReadingCapabilities().allowScrollMode) {
                 return;
             }
-            saveStored(TSL_LAYOUT_KEY, value === 'scroll' ? 'scroll' : 'pages');
+            var layoutValue = value === 'scroll' ? 'scroll' : 'pages';
+            saveStored(TSL_LAYOUT_KEY, layoutValue);
+            noteUrlRenderPref('layout', layoutValue);
             refreshAllReadingPrefs(true);
             return;
         }
         if (key === 'pageFit') {
-            var pf = getReadingPrefs();
+            var pf = getStoredReadingPrefs();
             pf.pageFit = value === 'native' || value === 'scale' ? value : 'fit';
             saveStored(READER_PREFS_KEY, pf);
+            noteUrlRenderPref('pageFit', pf.pageFit);
             refreshAllReadingPrefs(false);
             return;
         }
-        var p = getReadingPrefs();
+        var p = getStoredReadingPrefs();
         if (key === 'size') {
             p.size = parseInt(value, 10);
         } else if (key === 'dyslexiaFont' || key === 'highContrast' || key === 'readingRuler') {
@@ -5164,6 +5364,7 @@
             p[key] = value;
         }
         saveReadingPrefsToStorage(p);
+        noteUrlRenderPref(key, p[key]);
         if (getTslLayout() === 'scroll') {
             refreshAllReadingPrefs(false);
             return;
@@ -5183,6 +5384,7 @@
     }
 
     function resetReadingPrefs() {
+        clearUrlRenderOverrides();
         saveStored(READER_PREFS_KEY, readerDefaultPrefs());
         saveStored(TSL_LAYOUT_KEY, readerDefaultLayout());
         refreshAllReadingPrefs(true);
@@ -8279,7 +8481,7 @@
         var p = getReadingPrefs();
         var readerArticle = article.closest('[data-reader-article]');
         var layout = getTslLayout();
-        if (readerArticle) {
+        if (readerArticle && !urlForcedLayout()) {
             var owned = readerArticle.getAttribute('data-tsl-layout');
             layout = owned === 'scroll' || owned === 'pages' ? owned : layout;
         }
@@ -8885,7 +9087,7 @@
         }
         readerArticle._tslEnvelopeSource = String(jsonText);
         stampTslReadingCapabilities(parsed.header, readerArticle);
-        var layout = readerArticle.getAttribute('data-tsl-layout');
+        var layout = urlForcedLayout() || readerArticle.getAttribute('data-tsl-layout');
         if (layout !== 'scroll' && layout !== 'pages') {
             layout = getTslLayout();
         }
@@ -8970,7 +9172,7 @@
         if (leanArticle && !readerArticle._tslLeanBackup) {
             readerArticle._tslLeanBackup = wrap.innerHTML;
         }
-        var layout = readerArticle.getAttribute('data-tsl-layout');
+        var layout = urlForcedLayout() || readerArticle.getAttribute('data-tsl-layout');
         if (layout !== 'scroll' && layout !== 'pages') {
             layout = getTslLayout();
         }
@@ -9064,7 +9266,7 @@
         if (!readerArticle) {
             return null;
         }
-        var layout = readerArticle.getAttribute('data-tsl-layout');
+        var layout = urlForcedLayout() || readerArticle.getAttribute('data-tsl-layout');
         if (layout !== 'scroll' && layout !== 'pages') {
             layout = getTslLayout();
         }

@@ -15,8 +15,13 @@
     (function (d) {
         var t = 'light';
         try {
-            var p = JSON.parse(localStorage.getItem('reader:prefs') || 'null');
-            if (p && (p.theme === 'sepia' || p.theme === 'dark' || p.theme === 'light')) { t = p.theme; }
+            var qTheme = new URLSearchParams(location.search).get('theme');
+            if (qTheme === 'sepia' || qTheme === 'dark' || qTheme === 'light') {
+                t = qTheme;
+            } else {
+                var p = JSON.parse(localStorage.getItem('reader:prefs') || 'null');
+                if (p && (p.theme === 'sepia' || p.theme === 'dark' || p.theme === 'light')) { t = p.theme; }
+            }
         } catch (e) { /* private mode */ }
         d.documentElement.setAttribute('data-tsl-reader-theme', t);
     })(document);
@@ -194,7 +199,7 @@
         };
     })(window);
     </script>
-    <script src="../player/tsl.js"></script>
+    <script src="../player/tsl.js?v=20251204"></script>
     <script src="lab-rules.js"></script>
     <script src="lab-documents.js"></script>
     <script src="lab.js"></script>
