@@ -307,8 +307,12 @@
         return Math.min(hi, Math.max(lo, n));
     }
 
-    function physicalSide(index) {
-        return index % 2 === 1 ? 'left' : 'right';
+    function physicalSide(index, firstSide) {
+        var odd = index % 2 === 1;
+        if (firstSide === 'right') {
+            return odd ? 'right' : 'left';
+        }
+        return odd ? 'left' : 'right';
     }
 
     function displayPageNo(header, physicalIndex) {
@@ -1149,7 +1153,7 @@
     var TSL_LAYOUT_BREAK_TYPES = {
         pageheader: 1, pagefooter: 1, newpage: 1, document: 1,
         'manuscript-title': 1, 'image-index': 1, 'full-page': 1, 'front-cover': 1,
-        'comic-page': 1, paywall: 1, toc: 1
+        'comic-page': 1, paywall: 1, toc: 1, index: 1
     };
 
     /* -----------------------------------------------------------------------
@@ -1249,6 +1253,10 @@
                 leader: { type: 'string', maxLength: 4, def: '.' }
             },
             'image-index': { leader: { type: 'string', maxLength: 4, def: '.' } },
+            index: {
+                leader: { type: 'string', maxLength: 4, def: '.' },
+                headings: { values: ['none', 'alpha', 'line', 'space'], def: 'alpha' }
+            },
             footnotes: {
                 kind: { values: ['footnotes', 'endnotes'], def: 'footnotes', cls: 'kind' }
             },
@@ -1717,10 +1725,10 @@
             return 'any';
         }
         if (layoutMode === 'pages') {
-            return physicalSide(physicalIndex);
+            return physicalSide(physicalIndex, 'right');
         }
         if (header.page.kind === 'print' && header.page.usePrintGutters) {
-            return physicalSide(physicalIndex);
+            return physicalSide(physicalIndex, 'right');
         }
         return 'any';
     }
@@ -3856,8 +3864,8 @@
             current.body.appendChild(row);
         }
 
-        function measureTocNavRowHeight(block, entries, pageByBlockId, side) {
-            var nav = buildTocNavElement(block, entries, pageByBlockId);
+        function measureTocNavRowHeight(block, entries, pageByBlockId, side, showTitle) {
+            var nav = buildTocNavElement(block, entries, pageByBlockId, showTitle);
             var row = document.createElement('div');
             row.className = 'tsl-row tsl-row--full';
             var col = document.createElement('div');
@@ -3867,8 +3875,8 @@
             return measureRowHeight(row, side || (current && current.side) || 'any', current);
         }
 
-        function appendTocNavRowToPage(block, entries, pageByBlockId) {
-            var nav = buildTocNavElement(block, entries, pageByBlockId);
+        function appendTocNavRowToPage(block, entries, pageByBlockId, showTitle) {
+            var nav = buildTocNavElement(block, entries, pageByBlockId, showTitle);
             var row = document.createElement('div');
             row.className = 'tsl-row tsl-row--full';
             var col = document.createElement('div');
@@ -3884,7 +3892,7 @@
             if (!allEntries.length) {
                 ensurePage();
                 current.tocSlice = { block: b, start: 0, end: 0 };
-                appendTocNavRowToPage(b, [], null);
+                appendTocNavRowToPage(b, [], null, true);
                 return;
             }
             var dummyPageBy = {};
@@ -3909,7 +3917,7 @@
                     trySlice.forEach(function (e) {
                         tryBy[e.id] = dummyPageBy[e.id];
                     });
-                    var h = measureTocNavRowHeight(b, trySlice, tryBy, current.side);
+                    var h = measureTocNavRowHeight(b, trySlice, tryBy, current.side, entryIdx === 0 || b.repeatTitle === true);
                     if (pageFlowFitsHeight(h, maxH)) {
                         best = entryIdx + n;
                         lo = n + 1;
@@ -3918,8 +3926,67 @@
                     }
                 }
                 var chunk = allEntries.slice(entryIdx, best);
-                appendTocNavRowToPage(b, chunk, null);
+                appendTocNavRowToPage(b, chunk, null, entryIdx === 0 || b.repeatTitle === true);
                 current.tocSlice = { block: b, start: entryIdx, end: best };
+                entryIdx = best;
+            }
+        }
+
+        function measureIndexNavRowHeight(block, lines, side, showTitle) {
+            var section = renderBookIndexNav(block, blocks, {}, showTitle, lines);
+            var row = document.createElement('div');
+            row.className = 'tsl-row tsl-row--full';
+            var col = document.createElement('div');
+            col.className = 'tsl-col';
+            col.appendChild(section);
+            row.appendChild(col);
+            return measureRowHeight(row, side || (current && current.side) || 'any', current);
+        }
+
+        function appendIndexNavRowToPage(block, lines, showTitle) {
+            var section = renderBookIndexNav(block, blocks, {}, showTitle, lines);
+            var row = document.createElement('div');
+            row.className = 'tsl-row tsl-row--full';
+            var col = document.createElement('div');
+            col.className = 'tsl-col';
+            col.appendChild(section);
+            row.appendChild(col);
+            current.body.appendChild(row);
+        }
+
+        /** Split a long index across pages. Title stays on the first page unless repeatTitle is set. */
+        function appendPaginatedBookIndex(b) {
+            var lines = collectBookIndexLines(b, blocks, {});
+            if (!lines.length) {
+                ensurePage();
+                current.bookIndexSlice = { block: b, start: 0, end: 0 };
+                appendIndexNavRowToPage(b, [], true);
+                return;
+            }
+            var entryIdx = 0;
+            while (entryIdx < lines.length) {
+                ensurePage();
+                if (current.body.childNodes.length > 0) {
+                    current = startPage();
+                }
+                var showTitle = entryIdx === 0 || b.repeatTitle === true;
+                var maxH = measureBodyBudgetPx(current.side, current);
+                var remain = lines.length - entryIdx;
+                var best = entryIdx + 1;
+                var lo = 1;
+                var hi = remain;
+                while (lo <= hi) {
+                    var n = Math.floor((lo + hi) / 2);
+                    var h = measureIndexNavRowHeight(b, lines.slice(entryIdx, entryIdx + n), current.side, showTitle);
+                    if (pageFlowFitsHeight(h, maxH)) {
+                        best = entryIdx + n;
+                        lo = n + 1;
+                    } else {
+                        hi = n - 1;
+                    }
+                }
+                appendIndexNavRowToPage(b, lines.slice(entryIdx, best), showTitle);
+                current.bookIndexSlice = { block: b, start: entryIdx, end: best };
                 entryIdx = best;
             }
         }
@@ -3956,6 +4023,22 @@
                 }
                 if (type === 'newpage') {
                     current = startPage();
+                    var breakTo = b.breakTo;
+                    var isRecto = function (pg) {
+                        return !!(pg && pg.side === 'right');
+                    };
+                    var leaveBlankSheet = function () {
+                        if (current) current.blank = true;
+                        current = startPage();
+                    };
+                    if (breakTo === 'verso') {
+                        if (isRecto(current)) leaveBlankSheet();
+                    } else if (breakTo === 'recto') {
+                        if (!isRecto(current)) leaveBlankSheet();
+                    } else if (breakTo === 'spread') {
+                        if (isRecto(current)) leaveBlankSheet();
+                        if (!isRecto(current)) leaveBlankSheet();
+                    }
                     bi += 1;
                     continue;
                 }
@@ -3974,6 +4057,11 @@
                 }
                 if (type === 'toc') {
                     appendPaginatedTocBlock(b);
+                    bi += 1;
+                    continue;
+                }
+                if (type === 'index') {
+                    appendPaginatedBookIndex(b);
                     bi += 1;
                     continue;
                 }
@@ -4039,6 +4127,9 @@
                 if (pg.fullBleed) {
                     section.setAttribute('data-tsl-full-bleed', '1');
                 }
+                if (pg.blank) {
+                    section.setAttribute('data-tsl-blank', '1');
+                }
                 var ctx = {
                     pageNo: pg.pageNo,
                     pageCount: pageCount,
@@ -4056,11 +4147,23 @@
                 if (pg.footer && !pg.fullBleed) {
                     section.appendChild(renderRegion(pg.footer, 'footer', page.footerRule, ctx, readMode));
                 }
-                if (layoutMode === 'pages' && (pg.side === 'left' || pg.side === 'right')) {
+                if (pg.fullBleed) {
+                    spreadEl = null;
+                    section.classList.add('tsl-page-solo');
+                    pagesEl.appendChild(section);
+                } else if (layoutMode === 'pages' && (pg.side === 'left' || pg.side === 'right')) {
                     if (pg.side === 'left' || !spreadEl) {
                         spreadEl = document.createElement('div');
                         spreadEl.className = 'tsl-spread';
                         pagesEl.appendChild(spreadEl);
+                    }
+                    if (pg.side === 'right' && spreadEl.childElementCount === 0) {
+                        var pad = document.createElement('div');
+                        pad.className = 'tsl-page tsl-page-blank';
+                        pad.setAttribute('data-tsl-side', 'left');
+                        pad.setAttribute('data-tsl-blank', '1');
+                        pad.setAttribute('aria-hidden', 'true');
+                        spreadEl.appendChild(pad);
                     }
                     spreadEl.appendChild(section);
                     if (pg.side === 'right') {
@@ -4092,7 +4195,7 @@
         }
 
         function finishPagination(targetRoot, stepIndex) {
-            pages = pages.filter(function (p) { return p.body.childNodes.length > 0; });
+            pages = pages.filter(function (p) { return p.blank || p.body.childNodes.length > 0; });
             pages.forEach(function (pg) {
                 applyRunningChromeFromTimeline(pg);
             });
@@ -4139,6 +4242,7 @@
                 header: pg.header,
                 footer: pg.footer,
                 tocSlice: pg.tocSlice,
+                bookIndexSlice: pg.bookIndexSlice,
                 tocBlock: pg.tocBlock,
                 imageIndexBlock: pg.imageIndexBlock,
                 body: pg.body.cloneNode(true)
@@ -6341,6 +6445,310 @@
         return entries;
     }
 
+    var TSL_INDEX_CTX = 28;
+    var TSL_INDEX_TEXT = {
+        title: 1, subtitle: 1, paragraph: 1, h1: 1, h2: 1, h3: 1,
+        bullet: 1, todo: 1, quote: 1, aside: 1
+    };
+
+    function indexEntryList(block) {
+        var out = [];
+        var seen = {};
+        var raw = block && Array.isArray(block.entries) ? block.entries : [];
+        raw.forEach(function (entry) {
+            var term = String(entry && entry.term || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+            if (!term) {
+                return;
+            }
+            var key = term.toLocaleLowerCase();
+            if (seen[key]) {
+                return;
+            }
+            seen[key] = true;
+            var exclude = [];
+            (Array.isArray(entry.exclude) ? entry.exclude : []).forEach(function (item) {
+                if (!item || !item.blockId) {
+                    return;
+                }
+                exclude.push({
+                    blockId: String(item.blockId),
+                    occ: Math.max(0, parseInt(item.occ, 10) || 0),
+                    prefix: String(item.prefix || '').slice(0, 48),
+                    suffix: String(item.suffix || '').slice(0, 48)
+                });
+            });
+            out.push({ term: term, exclude: exclude });
+        });
+        out.sort(function (a, b) {
+            return a.term.localeCompare(b.term, undefined, { sensitivity: 'base' });
+        });
+        return out;
+    }
+
+    function indexPlainText(block) {
+        if (!block) {
+            return '';
+        }
+        if (block.type === 'image' || block.type === 'colophon') {
+            return plainText(block.caption || '');
+        }
+        if (TSL_INDEX_TEXT[block.type]) {
+            return plainText(block.text || '');
+        }
+        return '';
+    }
+
+    function indexTermPattern(term) {
+        var escaped = String(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        try {
+            return new RegExp('(?<![\\p{L}\\p{N}])(?:' + escaped + ')(?![\\p{L}\\p{N}])', 'giu');
+        } catch (err) {
+            return new RegExp('(^|[^A-Za-z0-9])(' + escaped + ')(?![A-Za-z0-9])', 'gi');
+        }
+    }
+
+    function scanIndexHits(term, blocks) {
+        var re = indexTermPattern(term);
+        var hits = [];
+        (blocks || []).forEach(function (block) {
+            var text = indexPlainText(block);
+            if (!text || !block.id) {
+                return;
+            }
+            re.lastIndex = 0;
+            var match;
+            var occ = 0;
+            while ((match = re.exec(text))) {
+                var at = match.index;
+                var len = match[0].length;
+                if (match[1] && match[0] !== match[1]) {
+                    at = match.index + match[0].length - match[1].length;
+                    len = match[1].length;
+                }
+                hits.push({
+                    blockId: String(block.id),
+                    occ: occ,
+                    prefix: text.slice(Math.max(0, at - TSL_INDEX_CTX), at),
+                    suffix: text.slice(at + len, at + len + TSL_INDEX_CTX)
+                });
+                occ += 1;
+                if (match.index === re.lastIndex) {
+                    re.lastIndex += 1;
+                }
+            }
+        });
+        return hits;
+    }
+
+    function indexHitExcluded(hit, exclude) {
+        return (exclude || []).some(function (item) {
+            if (String(item.blockId) !== String(hit.blockId)) {
+                return false;
+            }
+            if (item.prefix === hit.prefix && item.suffix === hit.suffix) {
+                return true;
+            }
+            return item.occ === hit.occ && item.prefix === hit.prefix;
+        });
+    }
+
+    function formatIndexPageRuns(nums) {
+        var unique = [];
+        nums.filter(function (n) { return n != null && !isNaN(Number(n)); }).map(Number).sort(function (a, b) { return a - b; }).forEach(function (n) {
+            if (unique[unique.length - 1] !== n) {
+                unique.push(n);
+            }
+        });
+        if (!unique.length) {
+            return '';
+        }
+        var parts = [];
+        var start = unique[0];
+        var prev = unique[0];
+        var i;
+        for (i = 1; i <= unique.length; i += 1) {
+            var n = unique[i];
+            if (n === prev + 1) {
+                prev = n;
+                continue;
+            }
+            parts.push(start === prev ? String(start) : start + '\u2013' + prev);
+            start = prev = n;
+        }
+        return parts.join(', ');
+    }
+
+    function collectBookIndexLines(block, blocks, pageByBlockId) {
+        var lines = [];
+        var letter = '';
+        indexEntryList(block).forEach(function (entry) {
+            var nums = [];
+            var unknown = true;
+            var hitCount = 0;
+            var kept = [];
+            scanIndexHits(entry.term, blocks).forEach(function (hit) {
+                if (indexHitExcluded(hit, entry.exclude)) {
+                    return;
+                }
+                kept.push(hit);
+            });
+            if (!kept.length) {
+                return;
+            }
+            kept.forEach(function (hit) {
+                hitCount += 1;
+                var page = pageByBlockId ? pageByBlockId[hit.blockId] : null;
+                if (page == null) {
+                    unknown = true;
+                    return;
+                }
+                if (nums.indexOf(page) < 0) {
+                    nums.push(page);
+                }
+            });
+            if (hitCount && nums.length === hitCount) {
+                unknown = false;
+            }
+            var pagesText = formatIndexPageRuns(nums);
+            if (unknown) {
+                pagesText = pagesText ? pagesText + ', ?' : '?';
+            }
+            var mode = block && (block.headings === 'none' || block.headings === 'line' || block.headings === 'space') ? block.headings : 'alpha';
+            if (mode !== 'none') {
+                var ch = (entry.term.charAt(0) || '#').toLocaleUpperCase();
+                var group = /[A-Z]/.test(ch) ? ch : '#';
+                if (group !== letter) {
+                    letter = group;
+                    lines.push({ kind: mode === 'line' ? 'rule' : (mode === 'space' ? 'space' : 'letter'), letter: group });
+                }
+            }
+            lines.push({ kind: 'term', term: entry.term, pages: pagesText });
+        });
+        return lines;
+    }
+
+    function indexAllBlockPageNumbers(pages) {
+        var map = {};
+        pages.forEach(function (pg) {
+            if (!pg.body || pg.pageNo == null) {
+                return;
+            }
+            Array.prototype.forEach.call(pg.body.querySelectorAll('[data-tsl-block-id]'), function (node) {
+                var bid = node.getAttribute('data-tsl-block-id');
+                if (bid && map[bid] == null) {
+                    map[bid] = pg.pageNo;
+                }
+            });
+        });
+        return map;
+    }
+
+    function listBlockTitle(block, fallback) {
+        var title = block && block.title != null ? String(block.title).trim() : '';
+        return title || fallback;
+    }
+
+    function appendListTitle(parent, text) {
+        var heading = document.createElement('div');
+        heading.className = 'studio-lean-list-title';
+        heading.textContent = text;
+        parent.appendChild(heading);
+    }
+
+    function appendBookIndexLine(parent, block, line) {
+        if (line.kind === 'rule') {
+            var rule = document.createElement('hr');
+            rule.className = 'studio-lean-index-rule';
+            parent.appendChild(rule);
+            return;
+        }
+        if (line.kind === 'space') {
+            var gap = document.createElement('div');
+            gap.className = 'studio-lean-index-space';
+            gap.setAttribute('aria-hidden', 'true');
+            parent.appendChild(gap);
+            return;
+        }
+        if (line.kind === 'letter') {
+            var head = document.createElement('div');
+            head.className = 'studio-lean-index-letter';
+            head.textContent = line.letter;
+            parent.appendChild(head);
+            return;
+        }
+        var leader = blockRuleProp(block, 'index', 'leader');
+        var row = document.createElement('div');
+        row.className = 'studio-lean-toc-item';
+        var label = document.createElement('span');
+        label.className = 'studio-lean-toc-label';
+        label.textContent = line.term;
+        row.appendChild(label);
+        if (leader !== '') {
+            var fill = document.createElement('span');
+            fill.className = 'studio-lean-toc-leader';
+            fill.setAttribute('aria-hidden', 'true');
+            fill.textContent = leader.repeat(160);
+            row.appendChild(fill);
+        }
+        var pageEl = document.createElement('span');
+        pageEl.className = 'studio-lean-toc-page';
+        pageEl.textContent = line.pages || '';
+        row.appendChild(pageEl);
+        parent.appendChild(row);
+    }
+
+    function renderBookIndexNav(block, blocks, pageByBlockId, showTitle, linesOverride) {
+        var section = document.createElement('section');
+        section.className = 'tsl-book-index';
+        section.setAttribute('aria-label', 'Index');
+        if (showTitle !== false) {
+            appendListTitle(section, listBlockTitle(block, 'Index'));
+        }
+        var lines = linesOverride || collectBookIndexLines(block, blocks, pageByBlockId);
+        if (!lines.length) {
+            var empty = document.createElement('p');
+            empty.className = 'studio-lean-toc-empty';
+            empty.textContent = 'No index words yet.';
+            section.appendChild(empty);
+        } else {
+            lines.forEach(function (line) {
+                appendBookIndexLine(section, block, line);
+            });
+        }
+        stampBlockMeta(section, block);
+        return section;
+    }
+
+    function leanBookIndexBlockHtml(block, blocks, pageByBlockId) {
+        var lines = collectBookIndexLines(block, blocks, pageByBlockId);
+        var leader = blockRuleProp(block, 'index', 'leader');
+        var html = '<section class="tsl-book-index" aria-label="Index"><div class="studio-lean-list-title">'
+            + escapeHtml(listBlockTitle(block, 'Index')) + '</div>';
+        if (!lines.length) {
+            return html + '<p class="studio-lean-toc-empty">No index words yet.</p></section>';
+        }
+        lines.forEach(function (line) {
+            if (line.kind === 'rule') {
+                html += '<hr class="studio-lean-index-rule">';
+                return;
+            }
+            if (line.kind === 'space') {
+                html += '<div class="studio-lean-index-space" aria-hidden="true"></div>';
+                return;
+            }
+            if (line.kind === 'letter') {
+                html += '<div class="studio-lean-index-letter">' + escapeHtml(line.letter) + '</div>';
+                return;
+            }
+            html += '<div class="studio-lean-toc-item"><span class="studio-lean-toc-label">' + escapeHtml(line.term) + '</span>';
+            if (leader !== '') {
+                html += '<span class="studio-lean-toc-leader" aria-hidden="true">' + escapeHtml(leader.repeat(160)) + '</span>';
+            }
+            html += '<span class="studio-lean-toc-page">' + escapeHtml(line.pages || '') + '</span></div>';
+        });
+        return html + '</section>';
+    }
+
     function indexHeadingPageNumbers(pages) {
         var map = {};
         pages.forEach(function (pg) {
@@ -6408,7 +6816,7 @@
             var fill = document.createElement('span');
             fill.className = 'studio-lean-toc-leader';
             fill.setAttribute('aria-hidden', 'true');
-            fill.textContent = leader.repeat(40);
+            fill.textContent = leader.repeat(160);
             a.appendChild(fill);
         }
         if (pageByBlockId && pageByBlockId[entry.id] != null) {
@@ -6422,10 +6830,17 @@
         return li;
     }
 
-    function buildTocNavElement(block, entries, pageByBlockId) {
+    function listTitleRepeats(block) {
+        return !!(block && block.repeatTitle === true);
+    }
+
+    function buildTocNavElement(block, entries, pageByBlockId, showTitle) {
         var nav = document.createElement('nav');
         nav.className = 'tsl-toc studio-lean-toc';
         nav.setAttribute('aria-label', 'Table of contents');
+        if (showTitle !== false) {
+            appendListTitle(nav, listBlockTitle(block, 'Table of Contents'));
+        }
         if (!entries.length) {
             var empty = document.createElement('p');
             empty.className = 'studio-lean-toc-empty';
@@ -6457,7 +6872,12 @@
                 replaceIndexNavInPage(
                     pg,
                     '.tsl-toc, .studio-lean-toc',
-                    buildTocNavElement(tocBlock, slice, pageByBlockId)
+                    buildTocNavElement(
+                        tocBlock,
+                        slice,
+                        pageByBlockId,
+                        pg.tocSlice.start === 0 || listTitleRepeats(tocBlock)
+                    )
                 );
             } else if (pg.tocBlock) {
                 replaceIndexNavInPage(
@@ -6471,6 +6891,28 @@
                     pg,
                     '.tsl-image-index, .studio-lean-image-index',
                     renderImageIndexNav(pg.imageIndexBlock, blocks, imagePageById)
+                );
+            }
+            if (pg.bookIndexSlice) {
+                var indexBlock = pg.bookIndexSlice.block;
+                var indexLines = collectBookIndexLines(indexBlock, blocks, indexAllBlockPageNumbers(pages));
+                var indexSlice = indexLines.slice(pg.bookIndexSlice.start, pg.bookIndexSlice.end);
+                replaceIndexNavInPage(
+                    pg,
+                    '.tsl-book-index',
+                    renderBookIndexNav(
+                        indexBlock,
+                        blocks,
+                        indexAllBlockPageNumbers(pages),
+                        pg.bookIndexSlice.start === 0 || listTitleRepeats(indexBlock),
+                        indexSlice
+                    )
+                );
+            } else if (pg.bookIndexBlock) {
+                replaceIndexNavInPage(
+                    pg,
+                    '.tsl-book-index',
+                    renderBookIndexNav(pg.bookIndexBlock, blocks, indexAllBlockPageNumbers(pages))
                 );
             }
         });
@@ -6496,16 +6938,13 @@
     }
 
     function renderImageIndexNav(block, blocks, imagePageById) {
-        var title = block && block.title ? String(block.title).trim() : 'Image index';
-        if (!title) {
-            title = 'Image index';
-        }
+        var title = listBlockTitle(block, 'Image Index');
         var leader = blockRuleProp(block, 'image-index', 'leader');
         var entries = collectImageIndexEntries(blocks);
         var section = document.createElement('section');
         section.className = 'tsl-image-index studio-lean-image-index';
         var h = document.createElement('h2');
-        h.className = 'studio-lean-image-index-title';
+        h.className = 'studio-lean-list-title';
         h.textContent = title;
         section.appendChild(h);
         if (!entries.length) {
@@ -6528,7 +6967,7 @@
                 var fill = document.createElement('span');
                 fill.className = 'studio-lean-image-index-leader';
                 fill.setAttribute('aria-hidden', 'true');
-                fill.textContent = leader.repeat(40);
+                fill.textContent = leader.repeat(160);
                 li.appendChild(fill);
             }
             if (imagePageById && e.id && imagePageById[e.id] != null) {
@@ -7143,6 +7582,11 @@
             stampBlockMeta(el, b);
             return el;
         }
+        if (type === 'index') {
+            el = renderBookIndexNav(b, ctx && ctx.allBlocks ? ctx.allBlocks : [], null);
+            stampBlockMeta(el, b);
+            return el;
+        }
         if (type === 'footnotes') {
             return renderFootnotesElement(b, ctx);
         }
@@ -7348,12 +7792,14 @@
 
     function leanTocBlockHtml(block, blocks, header, readMode, pageByBlockId) {
         var entries = collectTocEntries(blocks, block);
+        var titleHtml = '<div class="studio-lean-list-title">' + escapeHtml(listBlockTitle(block, 'Table of Contents')) + '</div>';
         if (!entries.length) {
             return '<nav class="studio-lean-toc tsl-toc" aria-label="Table of contents">'
+                + titleHtml
                 + '<p class="studio-lean-toc-empty">No headings to include.</p></nav>';
         }
         var leader = blockRuleProp(block, 'toc', 'leader');
-        var html = '<nav class="studio-lean-toc tsl-toc" aria-label="Table of contents"><ul class="studio-lean-toc-list">';
+        var html = '<nav class="studio-lean-toc tsl-toc" aria-label="Table of contents">' + titleHtml + '<ul class="studio-lean-toc-list">';
         entries.forEach(function (e) {
             var cls = 'studio-lean-toc-item studio-lean-toc-item--h' + e.level;
             html += '<li class="' + cls + '"><a class="studio-lean-toc-link" href="#'
@@ -7361,7 +7807,7 @@
             html += '<span class="studio-lean-toc-label">' + escapeHtml(e.text) + '</span>';
             if (leader !== '') {
                 html += '<span class="studio-lean-toc-leader" aria-hidden="true">'
-                    + escapeHtml(leader.repeat(40)) + '</span>';
+                    + escapeHtml(leader.repeat(160)) + '</span>';
             }
             if (pageByBlockId && pageByBlockId[e.id] != null) {
                 html += '<span class="studio-lean-toc-page">' + escapeHtml(String(pageByBlockId[e.id])) + '</span>';
@@ -7372,14 +7818,11 @@
     }
 
     function leanImageIndexBlockHtml(block, blocks, header, readMode, imagePageById) {
-        var title = block && block.title ? String(block.title).trim() : 'Image index';
-        if (!title) {
-            title = 'Image index';
-        }
+        var title = listBlockTitle(block, 'Image Index');
         var leader = blockRuleProp(block, 'image-index', 'leader');
         var entries = collectImageIndexEntries(blocks);
         var html = '<section class="studio-lean-image-index tsl-image-index">'
-            + '<h2 class="studio-lean-image-index-title">' + escapeHtml(title) + '</h2>';
+            + '<div class="studio-lean-list-title">' + escapeHtml(title) + '</div>';
         if (!entries.length) {
             return html + '<p class="studio-lean-image-index-empty">No images in the document yet.</p></section>';
         }
@@ -7390,7 +7833,7 @@
             html += '<span class="studio-lean-image-index-label">' + escapeHtml(label) + '</span>';
             if (leader !== '') {
                 html += '<span class="studio-lean-image-index-leader" aria-hidden="true">'
-                    + escapeHtml(leader.repeat(40)) + '</span>';
+                    + escapeHtml(leader.repeat(160)) + '</span>';
             }
             if (imagePageById && e.id && imagePageById[e.id] != null) {
                 html += '<span class="studio-lean-image-index-page">'
@@ -8285,6 +8728,9 @@
         if (type === 'image-index') {
             return leanImageIndexBlockHtml(block, header._leanAllBlocks || [], header, readMode, null);
         }
+        if (type === 'index') {
+            return leanBookIndexBlockHtml(block, header._leanAllBlocks || [], null);
+        }
         if (type === 'footnotes') {
             return leanFootnotesBlockHtml(block, header._leanAllBlocks || [], header, readMode);
         }
@@ -8846,12 +9292,25 @@
             }
         }
         if (!blocks.length) {
-            var kids = article.children;
-            for (var ki = 0; ki < kids.length; ki++) {
-                var el = kids[ki];
-                if (el.nodeType !== 1) {
-                    continue;
+            var walkLeanChildren = function (parent) {
+                var kids = parent.children;
+                var ki;
+                for (ki = 0; ki < kids.length; ki++) {
+                    var el = kids[ki];
+                    if (el.nodeType !== 1) {
+                        continue;
+                    }
+                    var elCls = ' ' + el.className + ' ';
+                    if (elCls.indexOf(' studio-lean-row ') >= 0 || elCls.indexOf(' studio-lean-col ') >= 0
+                        || elCls.indexOf(' post-lean-html-article-wrap ') >= 0
+                        || elCls.indexOf(' document-tsl ') >= 0 || elCls.indexOf(' post-lean-html ') >= 0) {
+                        walkLeanChildren(el);
+                        continue;
+                    }
+                    pushLeanChild(el);
                 }
+            };
+            var pushLeanChild = function (el) {
                 var type = el.getAttribute('data-block-type');
                 var cls = ' ' + el.className + ' ';
                 if (!type && cls.indexOf(' studio-lean-pagebreak ') >= 0) {
@@ -8904,7 +9363,8 @@
                     }
                     blocks.push(blk);
                 }
-            }
+            };
+            walkLeanChildren(article);
         }
         var footnotes = [];
         var fnB64 = article.getAttribute('data-tsl-footnotes-b64');
@@ -9011,7 +9471,10 @@
         }
         return root.querySelector('.studio-lean-tsl')
             || root.querySelector('article.studio-lean-article[data-tsl-w-mm]')
-            || root.querySelector('[data-tsl-w-mm]');
+            || root.querySelector('[data-tsl-w-mm]')
+            || root.querySelector('.post-lean-html-article-wrap')
+            || (root.classList && root.classList.contains('post-lean-html-article-wrap') ? root : null)
+            || root.querySelector('.studio-lean-row');
     }
 
     function leanSupportsPagination(article, wrapHtml) {
@@ -9024,7 +9487,13 @@
         if (article.getAttribute('data-tsl-w-mm') && article.getAttribute('data-tsl-h-mm')) {
             return true;
         }
-        return !!(wrapHtml && /studio:tsl-settings\s+encoding="b64"/.test(wrapHtml));
+        if (wrapHtml && /studio:tsl-settings\s+encoding="b64"/.test(wrapHtml)) {
+            return true;
+        }
+        if (article.querySelector && article.querySelector('.studio-lean-row, .studio-lean-col')) {
+            return true;
+        }
+        return !!(article.classList && article.classList.contains('studio-lean-row'));
     }
 
     function readerEnvelopeHasComicPayload(blocks) {

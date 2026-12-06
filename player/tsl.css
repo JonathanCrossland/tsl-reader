@@ -787,6 +787,11 @@
     margin: 0 auto;
 }
 
+.tsl-root[data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-pages > .tsl-page.tsl-page-solo.is-active {
+    width: var(--tsl-page-w);
+    max-width: min(var(--tsl-page-w), 100%);
+}
+
 .tsl-root[data-tsl-layout="pages"][data-tsl-page-view="single"] .tsl-spread {
     display: block;
     width: 100%;
@@ -854,6 +859,10 @@
 .tsl-page[data-tsl-side="any"],
 .tsl-page:not([data-tsl-side]) {
     padding: var(--tsl-pad-t) var(--tsl-pad-out) var(--tsl-pad-b);
+}
+
+.tsl-page[data-tsl-blank="1"] {
+    background: var(--tsl-paper);
 }
 
 .tsl-page[data-tsl-full-bleed="1"] {
@@ -2410,6 +2419,38 @@ img[data-tsl-expand-image]:focus-visible {
 .studio-lean-image-index-page {
     flex: 0 0 auto;
     font-variant-numeric: tabular-nums;
+}
+
+.tsl-book-index > .studio-lean-toc-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0;
+}
+.tsl-book-index .studio-lean-toc-leader {
+    margin-left: 0.35em;
+}
+
+.studio-lean-list-title {
+    font-size: 1.55em;
+    font-weight: 700;
+    margin: 0 0 0.5em;
+}
+
+.studio-lean-index-space {
+    display: block;
+    height: 1lh;
+}
+
+.studio-lean-index-rule {
+    border: 0;
+    border-top: 1px solid currentColor;
+    opacity: 0.35;
+    margin: 0.55em 0;
+}
+
+.studio-lean-index-letter {
+    font-weight: 600;
+    margin: 0.8em 0 0.2em;
 }
 
 .studio-lean-toc-empty,
