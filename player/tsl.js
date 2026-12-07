@@ -3398,7 +3398,7 @@
                 fm = flowMeasure = { pg: pg, gen: measureGen, sources: [], stack: shell.stack, budget: shell.budget };
             }
             for (i = fm.sources.length; i < nodes.length; i += 1) {
-                fm.stack.appendChild(nodes[i].cloneNode(true));
+                fm.stack.appendChild(cloneForMeasure(nodes[i]));
                 fm.sources.push(nodes[i]);
             }
             return fm;
@@ -3423,7 +3423,7 @@
 
         function measureRowHeight(row, side, pg) {
             var shell = prepareMeasureBodyStack(side, pg);
-            shell.stack.appendChild(row.cloneNode(true));
+            shell.stack.appendChild(cloneForMeasure(row));
             return shell.stack.scrollHeight;
         }
 
@@ -3754,10 +3754,10 @@
         function measureFlowStackHeight(pg, extraRow, imageMaxHeights) {
             var shell = prepareMeasureBodyStack(pg.side, pg);
             Array.prototype.forEach.call(pg.body.childNodes, function (node) {
-                shell.stack.appendChild(node.cloneNode(true));
+                shell.stack.appendChild(cloneForMeasure(node));
             });
             if (extraRow) {
-                var row = extraRow.cloneNode(true);
+                var row = cloneForMeasure(extraRow);
                 if (imageMaxHeights && imageMaxHeights.length) {
                     var figs = row.querySelectorAll('figure.tsl-block--image, figure.tsl-block--colophon');
                     imageMaxHeights.forEach(function (mh, i) {
@@ -5541,52 +5541,161 @@
         });
     }
 
-    function findInDocumentAnchorTarget(hash, root) {
-        var id = String(hash || '').replace(/^#/, '').trim();
-        if (!id || !root) {
+    function isInTslMeasureChrome(el) {
+        return !!(el && el.closest && el.closest('.tsl-measure-page, .tsl-measure-chrome'));
+    }
+
+    /** Clones in the hidden measure page must not duplicate heading ids (breaks TOC navigation). */
+    function stripMeasureCloneIds(node) {
+        if (!node) {
+            return;
+        }
+        if (node.id) {
+            node.removeAttribute('id');
+        }
+        if (node.querySelectorAll) {
+            node.querySelectorAll('[id]').forEach(function (n) {
+                n.removeAttribute('id');
+            });
+        }
+    }
+
+    function cloneForMeasure(node) {
+        var c = node.cloneNode(true);
+        stripMeasureCloneIds(c);
+        return c;
+    }
+
+    function anchorSearchScopes(root) {
+        var scopes = [];
+        var seen = [];
+        function push(el) {
+            if (el && seen.indexOf(el) < 0) {
+                seen.push(el);
+                scopes.push(el);
+            }
+        }
+        if (!root) {
+            return scopes;
+        }
+        if (root.querySelectorAll) {
+            root.querySelectorAll('.tsl-pages, .studio-lean-tsl').forEach(push);
+        }
+        if (!scopes.length) {
+            push(root);
+        }
+        return scopes;
+    }
+
+    function pickAnchorElement(el, root) {
+        if (!el || isInTslMeasureChrome(el)) {
             return null;
         }
-        var el = document.getElementById(id);
-        if (el && root.contains(el)) {
-            return el;
+        if (root && !root.contains(el)) {
+            return null;
         }
-        if (id.indexOf('tsl-h-') !== 0 && id.indexOf('h-') === 0) {
-            el = document.getElementById('tsl-' + id);
-            if (el && root.contains(el)) {
-                return el;
-            }
+        return el;
+    }
+
+    function findInDocumentAnchorTarget(hash, root) {
+        var id = String(hash || '').replace(/^#/, '').trim();
+        if (!id) {
+            return null;
         }
-        var m = id.match(/^tsl-h-(.+)$/);
-        if (m) {
-            el = root.querySelector('[data-tsl-block-id="' + m[1] + '"]');
+        var scopes = root ? anchorSearchScopes(root) : [];
+        var el;
+        var i;
+        var m;
+        var escId = id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+        for (i = 0; i < scopes.length; i += 1) {
+            el = scopes[i].querySelector('[id="' + escId + '"]');
+            el = pickAnchorElement(el, root);
             if (el) {
                 return el;
             }
         }
+
+        if (id.indexOf('tsl-h-') !== 0 && id.indexOf('h-') === 0) {
+            for (i = 0; i < scopes.length; i += 1) {
+                el = scopes[i].querySelector('[id="tsl-' + escId + '"]');
+                el = pickAnchorElement(el, root);
+                if (el) {
+                    return el;
+                }
+            }
+        }
+
+        m = id.match(/^tsl-h-(.+)$/);
+        if (m) {
+            for (i = 0; i < scopes.length; i += 1) {
+                el = scopes[i].querySelector('[data-tsl-block-id="' + m[1] + '"]');
+                el = pickAnchorElement(el, root);
+                if (el) {
+                    return el;
+                }
+            }
+        }
+
         m = id.match(/^h-(.+)$/);
         if (m) {
-            el = root.querySelector('[data-tsl-block-id="' + m[1] + '"]');
-            if (el) {
-                return el;
-            }
-            el = document.getElementById('h-' + m[1]);
-            if (el && root.contains(el)) {
-                return el;
+            for (i = 0; i < scopes.length; i += 1) {
+                el = scopes[i].querySelector('[data-tsl-block-id="' + m[1] + '"]');
+                el = pickAnchorElement(el, root);
+                if (el) {
+                    return el;
+                }
+                el = scopes[i].querySelector('[id="h-' + m[1] + '"]');
+                el = pickAnchorElement(el, root);
+                if (el) {
+                    return el;
+                }
             }
         }
-        return null;
+
+        if (!root) {
+            el = document.getElementById(id);
+            return pickAnchorElement(el, null);
+        }
+
+        el = document.getElementById(id);
+        return pickAnchorElement(el, root);
+    }
+
+    function resolveTslPagerRoot(scope, target) {
+        if (scope && typeof scope._tslPagerGoToElement === 'function') {
+            return scope;
+        }
+        if (target && target.closest) {
+            var fromTarget = target.closest('.tsl-root');
+            if (fromTarget && typeof fromTarget._tslPagerGoToElement === 'function') {
+                return fromTarget;
+            }
+        }
+        if (scope && scope.querySelector) {
+            var nested = scope.querySelector('.tsl-root');
+            if (nested && typeof nested._tslPagerGoToElement === 'function') {
+                return nested;
+            }
+        }
+        return scope;
     }
 
     function navigateToInDocumentAnchor(target, root) {
-        if (!target || !root) {
+        if (!target) {
             return false;
         }
-        var layout = root.getAttribute('data-tsl-layout');
+        var navRoot = resolveTslPagerRoot(root, target);
+        if (!navRoot) {
+            navRoot = target.closest('.tsl-root, .studio-lean-tsl, .document-tsl') || target;
+        }
+        var layout = navRoot.getAttribute && navRoot.getAttribute('data-tsl-layout');
         if (!layout || layout === 'pages') {
             layout = getTslLayout();
         }
-        if (layout === 'pages' && typeof root._tslPagerGoToElement === 'function') {
-            var ok = root._tslPagerGoToElement(target);
+        var pagerRoot = resolveTslPagerRoot(navRoot, target);
+        if (layout === 'pages' && pagerRoot && typeof pagerRoot._tslPagerGoToElement === 'function') {
+            var ok = pagerRoot._tslPagerGoToElement(target);
             if (ok && target.id && history.replaceState) {
                 history.replaceState(null, '', '#' + target.id);
             }
@@ -5597,6 +5706,37 @@
             history.replaceState(null, '', '#' + target.id);
         }
         return true;
+    }
+
+    function navigateTslDocumentHash(hash, scope) {
+        var host = scope || document;
+        var roots = [];
+        if (host.classList && host.classList.contains('tsl-root')) {
+            roots.push(host);
+        }
+        if (host.querySelectorAll) {
+            host.querySelectorAll('.tsl-root').forEach(function (r) {
+                if (roots.indexOf(r) < 0) {
+                    roots.push(r);
+                }
+            });
+        }
+        var i;
+        var target;
+        for (i = 0; i < roots.length; i += 1) {
+            target = findInDocumentAnchorTarget(hash, roots[i]);
+            if (target && navigateToInDocumentAnchor(target, roots[i])) {
+                return true;
+            }
+        }
+        if (typeof host._tslGoToDocumentHash === 'function') {
+            return host._tslGoToDocumentHash(hash);
+        }
+        target = findInDocumentAnchorTarget(hash, host);
+        if (target) {
+            return navigateToInDocumentAnchor(target, host);
+        }
+        return false;
     }
 
     function stampTslExpandTargets(root) {
@@ -9800,6 +9940,7 @@
         headingAnchorId: headingAnchorId,
         findInDocumentAnchorTarget: findInDocumentAnchorTarget,
         navigateToInDocumentAnchor: navigateToInDocumentAnchor,
+        navigateTslDocumentHash: navigateTslDocumentHash,
         bindInDocumentAnchorClicks: bindInDocumentAnchorClicks,
         bindFootnoteClicks: bindFootnoteClicks,
         bindTslExpandOverlays: bindTslExpandOverlays,

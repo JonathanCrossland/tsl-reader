@@ -1120,25 +1120,17 @@
             var a = document.createElement('a');
             a.className = 'tsl-lab-toc-link tsl-lab-toc-link--h' + e.level;
             a.href = '#' + TalesmithTsl.headingAnchorId({ id: e.id });
-            a.textContent = e.text;
+            var label = document.createElement('span');
+            label.className = 'tsl-lab-toc-label';
+            label.textContent = e.text;
+            a.appendChild(label);
             a.addEventListener('click', function (ev) {
                 ev.preventDefault();
                 var hash = a.getAttribute('href');
-                var leanRoot = mount && mount.querySelector('.studio-lean-tsl');
-                var pagerRoot = mount && mount.querySelector('.tsl-root');
-                var navRoot = pagerRoot || leanRoot || mount;
-                if (navRoot && TalesmithTsl.navigateToInDocumentAnchor && TalesmithTsl.findInDocumentAnchorTarget) {
-                    var target = TalesmithTsl.findInDocumentAnchorTarget(hash, navRoot)
-                        || TalesmithTsl.findInDocumentAnchorTarget(hash, mount);
-                    if (target && TalesmithTsl.navigateToInDocumentAnchor(target, navRoot)) {
+                if (TalesmithTsl.navigateTslDocumentHash && mount) {
+                    if (TalesmithTsl.navigateTslDocumentHash(hash, mount)) {
                         return;
                     }
-                }
-                var target = document.getElementById(TalesmithTsl.headingAnchorId({ id: e.id }));
-                if (pagerRoot && target && typeof pagerRoot._tslPagerGoToElement === 'function') {
-                    pagerRoot._tslPagerGoToElement(target);
-                } else if (target) {
-                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
             });
             contentsNav.appendChild(a);

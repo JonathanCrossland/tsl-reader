@@ -1209,15 +1209,37 @@ label.tsl-lab-iconbtn {
 }
 
 .tsl-lab-toc-link {
-    display: block;
-    padding: 0.28rem 0.35rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.35em;
+    padding: 0.28rem 0.35rem 0.28rem 1.15rem;
     border-radius: var(--lab-radius-sm);
     color: var(--lab-ink);
     text-decoration: none;
 }
 
+.tsl-lab-toc-label {
+    position: relative;
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.tsl-lab-toc-link:hover .tsl-lab-toc-label::before {
+    content: "§";
+    position: absolute;
+    right: calc(100% + 0.35em);
+    top: 0;
+    color: var(--lab-ink);
+    font-weight: 400;
+    text-decoration: none;
+}
+
 .tsl-lab-toc-link:hover {
     background: var(--lab-accent-soft);
+}
+
+.tsl-lab-toc-link:hover .tsl-lab-toc-label {
+    text-decoration: underline;
 }
 
 .tsl-lab-toc-link--h2 {
