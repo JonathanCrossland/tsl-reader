@@ -3260,6 +3260,9 @@
         function collectPageHeadingTexts(body) {
             var texts = [];
             body.querySelectorAll('.tsl-block--title, .tsl-block--h1, .tsl-block--h2, .tsl-block--h3').forEach(function (el) {
+                if (el.closest('.tsl-toc, .studio-lean-toc, .tsl-book-index, .tsl-image-index, .studio-lean-image-index, .studio-lean-list-title')) {
+                    return;
+                }
                 var t = (el.textContent || '').trim();
                 if (t) {
                     texts.push(t);
@@ -3289,10 +3292,10 @@
         }
 
         function pageFieldRunningHeader(pg) {
-            if (pg && pg.resolvedRunningHeader) {
+            if (pg && pg.resolvedRunningHeader != null) {
                 return pg.resolvedRunningHeader;
             }
-            return runningHeader;
+            return '';
         }
 
         var current = null;
