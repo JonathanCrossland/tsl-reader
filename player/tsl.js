@@ -2843,6 +2843,7 @@
             }
             var i = Math.max(0, Math.min(steps.length - 1, idx));
             if (i === state.index) {
+                refresh();
                 return true;
             }
             if (tslCompactPagerHost()) {
@@ -4210,6 +4211,9 @@
                 targetRoot._tslPagerGoToIndex(stepIndex);
             }
             notifyTslRender(mount, 'complete', targetRoot);
+            if (window.location.hash) {
+                navigateTslDocumentHash(window.location.hash, targetRoot);
+            }
             return targetRoot;
         }
 
@@ -4285,6 +4289,13 @@
             var finalRoot = root.cloneNode(false);
             mount.replaceChild(finalRoot, root);
             finishPagination(finalRoot, stepIndex);
+            var article = mount.closest && mount.closest('[data-reader-article]');
+            if (article && article._tslPlayer && article._tslPlayer.root === root) {
+                article._tslPlayer.root = finalRoot;
+            }
+            if (mount.dispatchEvent) {
+                mount.dispatchEvent(new CustomEvent('tsl:pager-replaced', { bubbles: true }));
+            }
         }
         setTimeout(continuePagination, 0);
         return root;
@@ -5550,12 +5561,14 @@
         if (!node) {
             return;
         }
-        if (node.id) {
+        if (node.removeAttribute) {
             node.removeAttribute('id');
+            node.removeAttribute('data-tsl-block-id');
         }
         if (node.querySelectorAll) {
-            node.querySelectorAll('[id]').forEach(function (n) {
+            node.querySelectorAll('[id], [data-tsl-block-id]').forEach(function (n) {
                 n.removeAttribute('id');
+                n.removeAttribute('data-tsl-block-id');
             });
         }
     }
@@ -5609,10 +5622,13 @@
         var escId = id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
         for (i = 0; i < scopes.length; i += 1) {
-            el = scopes[i].querySelector('[id="' + escId + '"]');
-            el = pickAnchorElement(el, root);
-            if (el) {
-                return el;
+            var idNodes = scopes[i].querySelectorAll('[id="' + escId + '"]');
+            var n;
+            for (n = 0; n < idNodes.length; n += 1) {
+                el = pickAnchorElement(idNodes[n], root);
+                if (el) {
+                    return el;
+                }
             }
         }
 
@@ -5629,10 +5645,13 @@
         m = id.match(/^tsl-h-(.+)$/);
         if (m) {
             for (i = 0; i < scopes.length; i += 1) {
-                el = scopes[i].querySelector('[data-tsl-block-id="' + m[1] + '"]');
-                el = pickAnchorElement(el, root);
-                if (el) {
-                    return el;
+                var blockNodes = scopes[i].querySelectorAll('[data-tsl-block-id="' + m[1] + '"]');
+                var b;
+                for (b = 0; b < blockNodes.length; b += 1) {
+                    el = pickAnchorElement(blockNodes[b], root);
+                    if (el) {
+                        return el;
+                    }
                 }
             }
         }
@@ -9723,26 +9742,30 @@
             mode: 'pages',
             root: root,
             step: function (delta) {
-                if (typeof root._tslPagerStep === 'function') {
-                    root._tslPagerStep(delta);
+                var live = player.root;
+                if (live && typeof live._tslPagerStep === 'function') {
+                    live._tslPagerStep(delta);
                 }
             },
             refresh: function () {
-                if (typeof root._tslPagerRefresh === 'function') {
-                    root._tslPagerRefresh();
+                var live = player.root;
+                if (live && typeof live._tslPagerRefresh === 'function') {
+                    live._tslPagerRefresh();
                 }
             },
             goToIndex: function (idx) {
-                if (typeof root._tslPagerGoToIndex === 'function') {
-                    return root._tslPagerGoToIndex(idx);
+                var live = player.root;
+                if (live && typeof live._tslPagerGoToIndex === 'function') {
+                    return live._tslPagerGoToIndex(idx);
                 }
                 return false;
             },
             progress: function () {
-                if (typeof root._tslPagerInfo !== 'function') {
+                var live = player.root;
+                if (!live || typeof live._tslPagerInfo !== 'function') {
                     return { index: 0, total: 0, view: '', frac: 0 };
                 }
-                var info = root._tslPagerInfo();
+                var info = live._tslPagerInfo();
                 var frac = info.total > 1 ? info.index / (info.total - 1) : (info.total ? 1 : 0);
                 return {
                     index: info.index,
@@ -9841,26 +9864,30 @@
             mode: 'pages',
             root: root,
             step: function (delta) {
-                if (root && typeof root._tslPagerStep === 'function') {
-                    root._tslPagerStep(delta);
+                var live = player.root;
+                if (live && typeof live._tslPagerStep === 'function') {
+                    live._tslPagerStep(delta);
                 }
             },
             refresh: function () {
-                if (root && typeof root._tslPagerRefresh === 'function') {
-                    root._tslPagerRefresh();
+                var live = player.root;
+                if (live && typeof live._tslPagerRefresh === 'function') {
+                    live._tslPagerRefresh();
                 }
             },
             goToIndex: function (idx) {
-                if (root && typeof root._tslPagerGoToIndex === 'function') {
-                    return root._tslPagerGoToIndex(idx);
+                var live = player.root;
+                if (live && typeof live._tslPagerGoToIndex === 'function') {
+                    return live._tslPagerGoToIndex(idx);
                 }
                 return false;
             },
             progress: function () {
-                if (!root || typeof root._tslPagerInfo !== 'function') {
+                var live = player.root;
+                if (!live || typeof live._tslPagerInfo !== 'function') {
                     return { index: 0, total: 0, frac: 0 };
                 }
-                var info = root._tslPagerInfo();
+                var info = live._tslPagerInfo();
                 var frac = info.total > 1 ? info.index / (info.total - 1) : (info.total ? 1 : 0);
                 return {
                     index: info.index,
