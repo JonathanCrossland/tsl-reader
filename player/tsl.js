@@ -26,6 +26,46 @@
         sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
         courier: '"Courier Prime", "Courier New", Courier, monospace'
     };
+    var FONT_LABELS = {
+        'book-serif': 'Book Serif',
+        georgia: 'Georgia',
+        times: 'Times',
+        palatino: 'Palatino',
+        garamond: 'Garamond',
+        baskerville: 'Baskerville',
+        sans: 'Sans',
+        courier: 'Courier Prime'
+    };
+    var PAGE_SIZE_GROUPS = [
+        { id: 'web', label: 'Web', formats: [
+            { id: 'web', label: 'Web', detail: 'Fluid screen layout' }
+        ] },
+        { id: 'us', label: 'US', formats: [
+            { id: 'us-novel', label: 'Novel', detail: '5.50 × 8.50 in' },
+            { id: 'us-mass-market', label: 'Mass Market', detail: '4.25 × 6.88 in' },
+            { id: 'us-business', label: 'Business Book', detail: '6.00 × 9.00 in' },
+            { id: 'us-reference', label: 'Reference / Textbook', detail: '8.50 × 11.00 in' }
+        ] },
+        { id: 'uk', label: 'UK', formats: [
+            { id: 'uk-novel', label: 'Novel (Crown)', detail: '148 × 210 mm' },
+            { id: 'uk-business', label: 'Business Book (Royal)', detail: '156 × 234 mm' },
+            { id: 'uk-reference', label: 'Reference (A4)', detail: '210 × 297 mm' }
+        ] }
+    ];
+    /** Same style presets as the Studio editor (block-editor.js STYLE_PRESETS). */
+    var STYLE_PRESETS = [
+        { id: 'fiction-manuscript', label: 'Fiction Manuscript (Agent Standard)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false },
+        { id: 'manuscript-novel', label: 'Manuscript (Novel)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false },
+        { id: 'manuscript-short-story', label: 'Manuscript (Short Story)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false },
+        { id: 'manuscript-poem', label: 'Manuscript (Poem)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false },
+        { id: 'script', label: 'Script', fontId: 'courier', sizePt: 12, lineHeight: 1.15, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false },
+        { id: 'stage', label: 'Stage', fontId: 'courier', sizePt: 12, lineHeight: 1.25, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false },
+        { id: 'sci-fi-retro', label: 'Sci-Fi Retro', fontId: 'sans', sizePt: 11, lineHeight: 1.35, paragraphAlign: 'justify', paragraphIndentIn: 0, paragraphSpacingPt: 4, hyphenation: true },
+        { id: 'sci-fi-modern', label: 'Sci-Fi Modern', fontId: 'sans', sizePt: 10.5, lineHeight: 1.45, paragraphAlign: 'left', paragraphIndentIn: 0.2, paragraphSpacingPt: 0, hyphenation: true },
+        { id: 'crime-thriller', label: 'Crime / Thriller', fontId: 'garamond', sizePt: 11, lineHeight: 1.5, paragraphAlign: 'justify', paragraphIndentIn: 0.3, paragraphSpacingPt: 0, hyphenation: true },
+        { id: 'academic', label: 'Academic', fontId: 'times', sizePt: 12, lineHeight: 1.5, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 6, hyphenation: true }
+    ];
+    var DOC_STYLE_KEY = 'tsl-reader:doc-style';
     var SETTING_KEYS = {
         theme: 1, startPage: 1, pageOffsetStart: 1, pageFormat: 1, typography: 1,
         customFormat: 1, customFields: 1, usePrintGutters: 1, hyphenation: 1
@@ -3145,6 +3185,11 @@
         root.style.setProperty('--tsl-indent', ty.paragraphIndentIn > 0 ? ty.paragraphIndentIn + 'in' : '0');
         root.style.setProperty('--tsl-para-space', ty.paragraphSpacingPt > 0 ? ty.paragraphSpacingPt + 'pt' : '0.85em');
         root.style.setProperty('--tsl-row-gap', (page.rowGapMM != null ? page.rowGapMM : 2) + 'mm');
+        var bleedMm = pageBleedMm(page);
+        root.style.setProperty('--tsl-bleed', bleedMm + 'mm');
+        if (bleedMm > 0) {
+            root.setAttribute('data-tsl-bleed', '1');
+        }
 
         if (tslCompactPagerHost()) {
             root.setAttribute('data-tsl-compact-pager', '1');
@@ -4610,6 +4655,38 @@
         return v === 'native' || v === 'scale' ? v : 'fit';
     }
 
+    function pageBleedMm(page) {
+        var bleed = page && page.bleed;
+        if (!bleed) {
+            return 0;
+        }
+        if (bleed === true) {
+            return 3;
+        }
+        if (typeof bleed === 'number' && isFinite(bleed)) {
+            return bleed > 0 ? bleed : 0;
+        }
+        var n = bleed.topMM != null ? bleed.topMM : (bleed.top != null ? bleed.top : bleed.mm);
+        n = Number(n);
+        return isFinite(n) && n > 0 ? n : 3;
+    }
+
+    function expandPrintSizeForBleed(size, page) {
+        var bleed = pageBleedMm(page);
+        if (!size || bleed <= 0) {
+            return size;
+        }
+        function grow(len) {
+            var m = /^([\d.]+)\s*(mm|in)$/i.exec(String(len).trim());
+            if (!m) {
+                return len;
+            }
+            var extra = m[2].toLowerCase() === 'in' ? bleed / 25.4 : bleed;
+            return (Math.round((parseFloat(m[1]) + extra * 2) * 100) / 100) + m[2];
+        }
+        return { w: grow(size.w), h: grow(size.h) };
+    }
+
     function tslPrintTrimFromPage(page) {
         if (!page || typeof page !== 'object') {
             return null;
@@ -4685,7 +4762,13 @@
         if (typeof document === 'undefined') {
             return null;
         }
-        var size = resolveTslPrintPageSize(root || document.querySelector('.tsl-root'));
+        var pageRoot = root || document.querySelector('.tsl-root');
+        var size = resolveTslPrintPageSize(pageRoot);
+        var mount = pageRoot && pageRoot.closest ? pageRoot.closest('[data-tsl-mount]') : null;
+        var page = mount && mount._tslParsed && mount._tslParsed.header
+            ? mount._tslParsed.header.page
+            : null;
+        size = expandPrintSizeForBleed(size, page);
         if (!tslPrintPageStyleEl) {
             tslPrintPageStyleEl = document.createElement('style');
             tslPrintPageStyleEl.setAttribute('data-tsl-print-page', '');
@@ -4836,21 +4919,179 @@
         return 'pages';
     }
 
+    function emptyDocStyle() {
+        return {
+            useTypography: false,
+            presetId: '',
+            typography: null,
+            usePage: false,
+            pageFormatId: '',
+            useBleed: false,
+            bleed: false
+        };
+    }
+
+    function getDocStyle() {
+        var stored = loadStored(DOC_STYLE_KEY, null);
+        var base = emptyDocStyle();
+        if (!stored || typeof stored !== 'object') {
+            return base;
+        }
+        base.useTypography = !!stored.useTypography;
+        base.presetId = typeof stored.presetId === 'string' ? stored.presetId : '';
+        base.usePage = !!stored.usePage;
+        base.pageFormatId = typeof stored.pageFormatId === 'string' ? stored.pageFormatId : '';
+        base.useBleed = !!stored.useBleed;
+        base.bleed = !!stored.bleed;
+        if (stored.typography && typeof stored.typography === 'object') {
+            base.typography = stored.typography;
+        }
+        return base;
+    }
+
+    function docStyleActive() {
+        var style = getDocStyle();
+        return !!(style.useTypography || style.usePage || style.useBleed);
+    }
+
+    function stylePresetById(id) {
+        var i;
+        for (i = 0; i < STYLE_PRESETS.length; i += 1) {
+            if (STYLE_PRESETS[i].id === id) {
+                return STYLE_PRESETS[i];
+            }
+        }
+        return null;
+    }
+
+    function pageFromFormatId(formatId, basePage) {
+        var page = Object.assign({}, basePage || {});
+        page.marginsMM = Object.assign({}, (basePage && basePage.marginsMM) || {});
+        page.trimMM = Object.assign({}, (basePage && basePage.trimMM) || {});
+        if (formatId === 'web') {
+            page.formatId = 'web';
+            page.kind = 'web';
+            page.trimMM = { width: 210, height: 297 };
+            page.marginsMM = { top: 12, bottom: 12, outside: 15, gutter: 15 };
+            page.headerTopMM = 3;
+            page.footerBottomMM = 3;
+            page.usePrintGutters = false;
+            return page;
+        }
+        var preset = PAGE_FORMATS[formatId];
+        if (!preset) {
+            return page;
+        }
+        page.formatId = formatId;
+        page.kind = 'print';
+        page.trimIn = { width: preset[0], height: preset[1] };
+        page.trimMM = { width: Math.round(preset[0] * IN * 100) / 100, height: Math.round(preset[1] * IN * 100) / 100 };
+        page.marginsMM = {
+            top: Math.round(preset[2] * IN * 100) / 100,
+            bottom: Math.round(preset[3] * IN * 100) / 100,
+            outside: Math.round(preset[4] * IN * 100) / 100,
+            gutter: Math.round(preset[5] * IN * 100) / 100
+        };
+        page.usePrintGutters = true;
+        var outPad = page.marginsMM.outside;
+        var inPad = page.marginsMM.gutter;
+        page.sidesMM = {
+            left: { left: outPad, right: inPad },
+            right: { left: inPad, right: outPad }
+        };
+        return page;
+    }
+
+    function typographyFromDocStyle(style, baseTy) {
+        var src = style.typography || {};
+        var preset = stylePresetById(style.presetId);
+        if (preset && style.presetId !== 'custom') {
+            src = preset;
+        }
+        var fontId = FONTS[src.fontId] ? src.fontId : (baseTy.fontId || 'book-serif');
+        return {
+            presetId: style.presetId || 'custom',
+            fontId: fontId,
+            fontFamily: FONTS[fontId],
+            sizePt: clampNum(src.sizePt, 6, 36, baseTy.sizePt || 11),
+            lineHeight: clampNum(src.lineHeight, 1, 3, baseTy.lineHeight || 1.45),
+            paragraphAlign: ['left', 'center', 'right', 'justify'].indexOf(src.paragraphAlign) >= 0
+                ? src.paragraphAlign : (baseTy.paragraphAlign || 'left'),
+            paragraphIndentIn: clampNum(src.paragraphIndentIn, 0, 2, baseTy.paragraphIndentIn || 0),
+            paragraphSpacingPt: clampNum(src.paragraphSpacingPt, 0, 36, baseTy.paragraphSpacingPt || 0),
+            hyphenation: src.hyphenation !== false
+        };
+    }
+
+    /** Reader override of author typography and page format. Source envelope stays intact. */
+    function applyDocStyle(parsed) {
+        var style = getDocStyle();
+        if (!parsed || !parsed.header || (!style.useTypography && !style.usePage && !style.useBleed)) {
+            return parsed;
+        }
+        var header = Object.assign({}, parsed.header);
+        header.page = Object.assign({}, parsed.header.page || {});
+        header.typography = Object.assign({}, parsed.header.typography || {});
+        if (style.usePage && (style.pageFormatId === 'web' || PAGE_FORMATS[style.pageFormatId])) {
+            header.page = pageFromFormatId(style.pageFormatId, header.page);
+        }
+        if (style.useBleed) {
+            header.page.bleed = style.bleed
+                ? { topMM: 3, bottomMM: 3, outsideMM: 3, gutterMM: 3 }
+                : null;
+        }
+        if (style.useTypography) {
+            header.typography = typographyFromDocStyle(style, header.typography);
+        }
+        return {
+            header: header,
+            blocks: parsed.blocks,
+            footnotes: parsed.footnotes,
+            document: parsed.document
+        };
+    }
+
+    function saveDocStyle(style) {
+        saveStored(DOC_STYLE_KEY, style);
+    }
+
+    function clearDocStyle() {
+        saveDocStyle(emptyDocStyle());
+    }
+
     function remountTslMount(mount, parsed) {
         parsed = normalizeTslParsed(parsed);
         if (!mount || !parsed) {
             return null;
         }
+        if (!parsed._tslDocStyleApplied) {
+            mount._tslSourceParsed = parsed;
+        }
+        parsed = applyDocStyle(mount._tslSourceParsed || parsed);
+        if (parsed !== mount._tslSourceParsed) {
+            parsed._tslDocStyleApplied = true;
+        }
         mount._tslParsed = parsed;
         stampTslReadingCapabilities(parsed.header, mount);
-        if (getTslLayout() === 'scroll') {
-            return mountLeanHtml(mount, parsed);
+        var laidOut;
+        var layout = getTslLayout();
+        var readerArticle = mount.closest && mount.closest('[data-reader-article]');
+        if (readerArticle) {
+            var owned = urlForcedLayout() || readerArticle.getAttribute('data-tsl-layout');
+            if (owned === 'scroll' || owned === 'pages') {
+                layout = owned;
+            }
         }
-        var root = render(mount, parsed);
-        if (root && tslCompactPagerHost()) {
-            attachCompactRepaginateHook(mount, root);
+        if (layout === 'scroll') {
+            laidOut = mountLeanHtml(mount, parsed);
+        } else {
+            laidOut = render(mount, parsed);
+            if (laidOut && tslCompactPagerHost()) {
+                attachCompactRepaginateHook(mount, laidOut);
+            }
         }
-        return root;
+        syncDocStyleUI();
+        return laidOut;
     }
 
     function attachCompactRepaginateHook(mount, root) {
@@ -5008,7 +5249,23 @@
         el.setAttribute('data-tsl-reader-size', String(p.size || 18));
         el.setAttribute('data-tsl-reader-dyslexia', p.dyslexiaFont ? '1' : '0');
         el.setAttribute('data-tsl-reader-contrast', p.highContrast ? 'high' : 'normal');
-        el.style.setProperty('--tsl-font', readerTypographyFontStack(p));
+        if (getDocStyle().useTypography) {
+            el.setAttribute('data-tsl-doc-style', '1');
+        } else {
+            el.removeAttribute('data-tsl-doc-style');
+        }
+        var face = readerTypographyFontStack(p);
+        if (getDocStyle().useTypography) {
+            var docTy = effectiveDocTypography();
+            var docFace = docTy && FONTS[docTy.fontId];
+            if (docFace) {
+                face = p.dyslexiaFont ? '"OpenDyslexic", ' + docFace : docFace;
+            }
+        }
+        el.style.setProperty('--tsl-font', face);
+        var basePt = effectiveTypeSizePt();
+        el.style.setProperty('--tsl-size-base', basePt + 'pt');
+        el.style.setProperty('--tsl-size-pt', basePt + 'pt');
         el.style.setProperty('--tsl-reader-scale', String(scale));
     }
 
@@ -5537,6 +5794,7 @@
     function setReadingPref(key, value) {
         setReadingPrefInner(key, value);
         notifyReadingPrefs(key);
+        syncStyleSizeLabels(typeof document !== 'undefined' ? document : null);
     }
 
     function setReadingPrefInner(key, value) {
@@ -5590,8 +5848,10 @@
         clearUrlRenderOverrides();
         saveStored(READER_PREFS_KEY, readerDefaultPrefs());
         saveStored(TSL_LAYOUT_KEY, readerDefaultLayout());
+        clearDocStyle();
         refreshAllReadingPrefs(true);
         notifyReadingPrefs(null);
+        syncDocStyleUI();
     }
 
     function syncReadingPrefsUI(container) {
@@ -5628,6 +5888,7 @@
                 note.hidden = applies;
             });
         });
+        syncStyleSizeLabels(container);
         container.querySelectorAll('[data-tsl-pref-toggle]').forEach(function (btn) {
             var tKey = btn.getAttribute('data-tsl-pref-toggle');
             var on = !!p[tKey];
@@ -6516,11 +6777,499 @@
         };
     }
 
+    function docStyleOptionHtml(value, label) {
+        return '<option value="' + escapeHtml(value) + '">' + escapeHtml(label) + '</option>';
+    }
+
+    function docStyleSelectHtml(attr, optionsHtml) {
+        return '<span class="tsl-lab-select-wrap"><select ' + attr + '>' + optionsHtml + '</select></span>';
+    }
+
+    function docStyleRow(label, control) {
+        return '<div class="tsl-lab-read-row"><span class="tsl-lab-read-label">' + label + '</span>' + control + '</div>';
+    }
+
+    function docStyleToggle(label, attr) {
+        return '<span class="tsl-lab-read-label">' + label + '</span>'
+            + '<button type="button" class="tsl-lab-toggle" ' + attr + ' aria-pressed="false">Off</button>';
+    }
+
+    function docStylePageSizeHtml() {
+        var html = docStyleRow('Region', '<div class="tsl-lab-seg" role="radiogroup" aria-label="Page region">'
+            + '<button type="button" role="radio" data-tsl-doc-region data-value="">File</button>'
+            + '<button type="button" role="radio" data-tsl-doc-region data-value="web">Web</button>'
+            + '<button type="button" role="radio" data-tsl-doc-region data-value="us">US</button>'
+            + '<button type="button" role="radio" data-tsl-doc-region data-value="uk">UK</button>'
+            + '</div>');
+        PAGE_SIZE_GROUPS.forEach(function (group) {
+            var buttons = '';
+            group.formats.forEach(function (fmt) {
+                buttons += '<button type="button" role="radio" data-tsl-doc-size data-value="'
+                    + escapeHtml(fmt.id) + '"><span>' + escapeHtml(fmt.label) + '</span>'
+                    + '<span class="tsl-doc-size-detail">' + escapeHtml(fmt.detail) + '</span></button>';
+            });
+            var list = '<div class="tsl-doc-sizes" role="radiogroup" aria-label="' + escapeHtml(group.label)
+                + ' page sizes" data-tsl-doc-size-group="' + group.id + '" hidden>' + buttons + '</div>';
+            html += docStyleRow('Page size', list);
+        });
+        return html;
+    }
+
+    function pageSizeRegion(formatId) {
+        var i;
+        var g;
+        if (!formatId) {
+            return '';
+        }
+        for (i = 0; i < PAGE_SIZE_GROUPS.length; i += 1) {
+            g = PAGE_SIZE_GROUPS[i];
+            if (g.formats.some(function (fmt) { return fmt.id === formatId; })) {
+                return g.id;
+            }
+        }
+        return '';
+    }
+
+    function applyDocPageFormat(formatId) {
+        var style = getDocStyle();
+        style.usePage = formatId !== '';
+        style.pageFormatId = formatId || '';
+        saveDocStyle(style);
+        relayoutForDocStyle();
+        syncDocStyleUI();
+    }
+
+    function docStylePanelHtml() {
+        var presetOpts = docStyleOptionHtml('', 'As published');
+        STYLE_PRESETS.forEach(function (preset) {
+            presetOpts += docStyleOptionHtml(preset.id, preset.label);
+        });
+        presetOpts += docStyleOptionHtml('custom', 'Custom');
+        var fontOpts = '';
+        Object.keys(FONT_LABELS).forEach(function (id) {
+            fontOpts += docStyleOptionHtml(id, FONT_LABELS[id]);
+        });
+        var html = '<div data-tsl-doc-style data-tsl-doc-style-order="lab-ui">';
+        html += '<p class="tsl-lab-read-heading tsl-lab-read-heading--sub">Page</p>';
+        html += docStylePageSizeHtml();
+        html += '<p class="tsl-lab-read-heading tsl-lab-read-heading--sub">Style</p>';
+        html += docStyleRow('Preset', docStyleSelectHtml('data-tsl-doc-preset', presetOpts));
+        html += docStyleRow('Typeface', docStyleSelectHtml('data-tsl-doc-font', fontOpts));
+        html += docStyleRow('Size', '<input type="number" class="tsl-doc-style-num" min="6" max="36" step="0.5" data-tsl-doc-font-size aria-label="Size in points">');
+        html += docStyleRow('Line height', '<input type="number" class="tsl-doc-style-num" min="1" max="3" step="0.05" data-tsl-doc-lh aria-label="Line height">');
+        html += docStyleRow('Indent', '<input type="number" class="tsl-doc-style-num" min="0" max="2" step="0.05" data-tsl-doc-indent aria-label="Indent in inches">');
+        html += docStyleRow('Spacing', '<input type="number" class="tsl-doc-style-num" min="0" max="36" step="1" data-tsl-doc-space aria-label="Paragraph spacing in points">');
+        html += '<div class="tsl-lab-read-row tsl-doc-style-pair">';
+        html += docStyleToggle('Hyphenation', 'data-tsl-doc-hyphen');
+        html += docStyleToggle('Bleed', 'data-tsl-doc-bleed');
+        html += '</div></div>';
+        return html;
+    }
+
+    function publishedTypography() {
+        var mount = document.querySelector('[data-tsl-mount]');
+        var header = mount && mount._tslSourceParsed && mount._tslSourceParsed.header;
+        if (!header && mount && mount._tslParsed) {
+            header = mount._tslParsed.header;
+        }
+        if (!header) {
+            header = getActiveTslHeader();
+        }
+        var ty = (header && header.typography) || {};
+        return {
+            fontId: FONTS[ty.fontId] ? ty.fontId : 'book-serif',
+            sizePt: ty.sizePt != null ? ty.sizePt : 11,
+            lineHeight: ty.lineHeight != null ? ty.lineHeight : 1.45,
+            paragraphAlign: ty.paragraphAlign || 'left',
+            paragraphIndentIn: ty.paragraphIndentIn != null ? ty.paragraphIndentIn : 0,
+            paragraphSpacingPt: ty.paragraphSpacingPt != null ? ty.paragraphSpacingPt : 0,
+            hyphenation: ty.hyphenation !== false,
+            presetId: ty.presetId || ''
+        };
+    }
+
+    /** Point size from the preset, custom style, or the published document. */
+    function effectiveTypeSizePt() {
+        var ty = effectiveDocTypography();
+        var n = Number(ty && ty.sizePt);
+        return isFinite(n) && n > 0 ? n : 11;
+    }
+
+    /** Style-tab step as a fraction of the document type size. 18 is 100%. */
+    function formatRelativePt(stepPx) {
+        var pt = effectiveTypeSizePt() * readerSizeScale(stepPx);
+        var rounded = Math.round(pt * 10) / 10;
+        return (rounded % 1 === 0 ? String(rounded) : rounded.toFixed(1));
+    }
+
+    function syncStyleSizeLabels(container) {
+        var root = container && container.querySelectorAll ? container : document;
+        if (!root || !root.querySelectorAll) {
+            return;
+        }
+        var current = formatRelativePt(getReadingPrefs().size);
+        root.querySelectorAll('[data-tsl-pref="size"], [data-reader-pref="size"]').forEach(function (btn) {
+            var pt = formatRelativePt(btn.getAttribute('data-value'));
+            btn.setAttribute('aria-label', pt + ' points');
+            btn.setAttribute('title', pt + ' pt');
+        });
+        var labels = root.querySelectorAll ? root.querySelectorAll('[data-tsl-size-label]') : [];
+        if (container) {
+            labels.forEach(function (el) {
+                el.textContent = current + ' pt';
+            });
+            return;
+        }
+        document.querySelectorAll('[data-tsl-size-label]').forEach(function (el) {
+            el.textContent = current + ' pt';
+        });
+    }
+
+    function effectiveDocTypography() {
+        var style = getDocStyle();
+        if (style.useTypography) {
+            return typographyFromDocStyle(style, publishedTypography());
+        }
+        return publishedTypography();
+    }
+
+    function readDocStyleFromPanel(panel, fromPreset) {
+        var style = getDocStyle();
+        var presetEl = panel.querySelector('[data-tsl-doc-preset]');
+        var presetId = presetEl ? presetEl.value : '';
+        if (fromPreset && presetId === '') {
+            style.useTypography = false;
+            style.presetId = '';
+            style.typography = null;
+            return style;
+        }
+        if (fromPreset && presetId !== 'custom' && presetId !== '') {
+            var preset = stylePresetById(presetId);
+            style.useTypography = true;
+            style.presetId = presetId;
+            style.typography = preset ? {
+                fontId: preset.fontId,
+                sizePt: preset.sizePt,
+                lineHeight: preset.lineHeight,
+                paragraphAlign: preset.paragraphAlign,
+                paragraphIndentIn: preset.paragraphIndentIn,
+                paragraphSpacingPt: preset.paragraphSpacingPt,
+                hyphenation: preset.hyphenation
+            } : null;
+            return style;
+        }
+        style.useTypography = true;
+        style.presetId = 'custom';
+        var num = function (sel, fallback) {
+            var el = panel.querySelector(sel);
+            var n = el ? parseFloat(el.value) : NaN;
+            return isFinite(n) ? n : fallback;
+        };
+        var fontEl = panel.querySelector('[data-tsl-doc-font]');
+        var hyphenEl = panel.querySelector('[data-tsl-doc-hyphen]');
+        var current = effectiveDocTypography();
+        style.typography = {
+            fontId: fontEl && FONTS[fontEl.value] ? fontEl.value : current.fontId,
+            sizePt: num('[data-tsl-doc-font-size]', current.sizePt),
+            lineHeight: num('[data-tsl-doc-lh]', current.lineHeight),
+            paragraphIndentIn: num('[data-tsl-doc-indent]', current.paragraphIndentIn),
+            paragraphSpacingPt: num('[data-tsl-doc-space]', current.paragraphSpacingPt),
+            paragraphAlign: current.paragraphAlign,
+            hyphenation: hyphenEl ? hyphenEl.getAttribute('aria-pressed') === 'true' : current.hyphenation
+        };
+        return style;
+    }
+
+    function syncDocStyleUI() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) {
+            return;
+        }
+        var style = getDocStyle();
+        var ty = effectiveDocTypography();
+        document.querySelectorAll('[data-tsl-doc-style]').forEach(function (panel) {
+            var presetEl = panel.querySelector('[data-tsl-doc-preset]');
+            if (presetEl) {
+                presetEl.value = style.useTypography ? (style.presetId || 'custom') : '';
+            }
+            var activeId = style.usePage ? style.pageFormatId : '';
+            var activeRegion = pageSizeRegion(activeId);
+            panel.querySelectorAll('[data-tsl-doc-region]').forEach(function (btn) {
+                var on = btn.getAttribute('data-value') === activeRegion;
+                btn.classList.toggle('is-on', on);
+                btn.setAttribute('aria-checked', on ? 'true' : 'false');
+            });
+            panel.querySelectorAll('[data-tsl-doc-size-group]').forEach(function (group) {
+                var show = group.getAttribute('data-tsl-doc-size-group') === activeRegion && activeRegion !== '';
+                group.hidden = !show;
+                var row = group.closest('.tsl-lab-read-row, .rd-fld');
+                if (row) {
+                    row.hidden = !show;
+                }
+            });
+            panel.querySelectorAll('[data-tsl-doc-size]').forEach(function (btn) {
+                var on = btn.getAttribute('data-value') === activeId;
+                btn.classList.toggle('is-on', on);
+                btn.setAttribute('aria-checked', on ? 'true' : 'false');
+            });
+            syncStyleSizeLabels(document);
+            var fontEl = panel.querySelector('[data-tsl-doc-font]');
+            if (fontEl) {
+                fontEl.value = ty.fontId;
+            }
+            var sizeEl = panel.querySelector('[data-tsl-doc-font-size]');
+            if (sizeEl) {
+                sizeEl.value = String(ty.sizePt);
+            }
+            var lhEl = panel.querySelector('[data-tsl-doc-lh]');
+            if (lhEl) {
+                lhEl.value = String(ty.lineHeight);
+            }
+            var indentEl = panel.querySelector('[data-tsl-doc-indent]');
+            if (indentEl) {
+                indentEl.value = String(ty.paragraphIndentIn);
+            }
+            var spaceEl = panel.querySelector('[data-tsl-doc-space]');
+            if (spaceEl) {
+                spaceEl.value = String(ty.paragraphSpacingPt);
+            }
+            var hyphenOn = ty.hyphenation !== false;
+            var hyphenEl = panel.querySelector('[data-tsl-doc-hyphen]');
+            if (hyphenEl) {
+                hyphenEl.classList.toggle('is-on', hyphenOn);
+                hyphenEl.setAttribute('aria-pressed', hyphenOn ? 'true' : 'false');
+                hyphenEl.textContent = hyphenOn ? 'On' : 'Off';
+            }
+            var bleedOn = style.useBleed ? !!style.bleed : publishedBleedOn();
+            var bleedEl = panel.querySelector('[data-tsl-doc-bleed]');
+            if (bleedEl) {
+                bleedEl.classList.toggle('is-on', bleedOn);
+                bleedEl.setAttribute('aria-pressed', bleedOn ? 'true' : 'false');
+                bleedEl.textContent = bleedOn ? 'On' : 'Off';
+            }
+        });
+    }
+
+    function publishedPage() {
+        var mount = document.querySelector('[data-tsl-mount]');
+        var header = mount && mount._tslSourceParsed && mount._tslSourceParsed.header;
+        if (!header && mount && mount._tslParsed) {
+            header = mount._tslParsed.header;
+        }
+        if (!header) {
+            header = getActiveTslHeader();
+        }
+        return (header && header.page) || {};
+    }
+
+    function publishedBleedOn() {
+        return pageBleedMm(publishedPage()) > 0;
+    }
+
+    function setDocToggle(panel, attr, on) {
+        var btn = panel.querySelector('[' + attr + ']');
+        if (!btn) {
+            return;
+        }
+        btn.classList.toggle('is-on', !!on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.textContent = on ? 'On' : 'Off';
+    }
+
+    function relayoutReaderArticle(art) {
+        if (!art) {
+            return false;
+        }
+        var parsed = art._tslParsedEnvelope;
+        var shell = art.querySelector('.document-tsl');
+        var wrap = shell ? (shell.querySelector('.post-lean-html-article-wrap') || shell) : null;
+        if (!wrap || !parsed) {
+            return false;
+        }
+        var layout = urlForcedLayout() || art.getAttribute('data-tsl-layout');
+        if (layout !== 'scroll' && layout !== 'pages') {
+            layout = getTslLayout();
+        }
+        if (layout === 'scroll') {
+            wrap.classList.remove('tsl-reader-player-mount');
+            wrap.removeAttribute('data-tsl-mount');
+            mountLeanHtml(wrap, applyDocStyle(parsed));
+            if (art._tslPlayer) {
+                art._tslPlayer.mode = 'scroll';
+                art._tslPlayer.root = findTslLeanArticle(wrap);
+            }
+            return true;
+        }
+        wrap.classList.add('tsl-reader-player-mount');
+        wrap.setAttribute('data-tsl-mount', 'reader');
+        var root = remountTslMount(wrap, wrap._tslSourceParsed || parsed);
+        if (art._tslPlayer) {
+            art._tslPlayer.mode = 'pages';
+            art._tslPlayer.root = root;
+        }
+        return true;
+    }
+
+    function relayoutForDocStyle() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) {
+            return;
+        }
+        document.querySelectorAll('[data-reader-article]').forEach(relayoutReaderArticle);
+        document.querySelectorAll('[data-tsl-mount]').forEach(function (mount) {
+            if (mount.closest && mount.closest('[data-reader-article]')) {
+                return;
+            }
+            var source = mount._tslSourceParsed || mount._tslParsed;
+            if (source) {
+                remountTslMount(mount, source);
+            }
+        });
+    }
+
+    function applyDocStyleFromPanel(panel, fromPreset) {
+        saveDocStyle(readDocStyleFromPanel(panel, fromPreset));
+        relayoutForDocStyle();
+        syncDocStyleUI();
+    }
+
+    function ensureReaderAdvancedTab() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) {
+            return;
+        }
+        document.querySelectorAll('[data-reader-tmenu]').forEach(function (root) {
+            if (root.querySelector('[data-reader-tmenu-tab-panel="advanced"]')) {
+                return;
+            }
+            var tabs = root.querySelector('[role="tablist"]');
+            var host = root.querySelector('[data-reader-prefs-host]') || root.querySelector('.rd-tmenu-prefs');
+            if (!tabs || !host) {
+                return;
+            }
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'rd-tmenu-tab';
+            btn.id = 'rd-tab-advanced';
+            btn.setAttribute('role', 'tab');
+            btn.setAttribute('aria-selected', 'false');
+            btn.setAttribute('aria-controls', 'rd-panel-advanced');
+            btn.setAttribute('data-reader-tmenu-tab', 'advanced');
+            btn.tabIndex = -1;
+            btn.textContent = 'Advanced';
+            tabs.appendChild(btn);
+            var panel = document.createElement('section');
+            panel.className = 'rd-tmenu-tab-panel';
+            panel.id = 'rd-panel-advanced';
+            panel.setAttribute('role', 'tabpanel');
+            panel.setAttribute('aria-labelledby', 'rd-tab-advanced');
+            panel.setAttribute('data-reader-tmenu-tab-panel', 'advanced');
+            panel.hidden = true;
+            host.appendChild(panel);
+            btn.addEventListener('click', function () {
+                root.querySelectorAll('[data-reader-tmenu-tab]').forEach(function (tab) {
+                    var on = tab === btn;
+                    tab.classList.toggle('is-on', on);
+                    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+                    tab.tabIndex = on ? 0 : -1;
+                });
+                root.querySelectorAll('[data-reader-tmenu-tab-panel]').forEach(function (section) {
+                    var on = section === panel;
+                    section.classList.toggle('is-on', on);
+                    section.hidden = !on;
+                });
+            });
+        });
+    }
+
+    function ensureDocStyleUI() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) {
+            return;
+        }
+        ensureReaderAdvancedTab();
+        document.querySelectorAll('[data-tsl-lab-tab-panel="read"] [data-tsl-doc-style], [data-reader-tmenu-tab-panel="style"] [data-tsl-doc-style]').forEach(function (old) {
+            if (old.parentNode) {
+                old.parentNode.removeChild(old);
+            }
+        });
+        document.querySelectorAll('[data-tsl-lab-tab-panel="advanced"], [data-reader-tmenu-tab-panel="advanced"]').forEach(function (host) {
+            var existing = host.querySelector('[data-tsl-doc-style]');
+            if (existing && existing.getAttribute('data-tsl-doc-style-order') === 'lab-ui'
+                && existing.querySelector('[data-tsl-doc-font-size]')) {
+                return;
+            }
+            if (existing && existing.parentNode) {
+                existing.parentNode.removeChild(existing);
+            }
+            var wrap = document.createElement('div');
+            wrap.innerHTML = docStylePanelHtml();
+            host.appendChild(wrap.firstChild);
+        });
+        syncDocStyleUI();
+    }
+
+    function bindDocStyleUI() {
+        if (typeof document === 'undefined' || document.documentElement._tslDocStyleBound) {
+            ensureDocStyleUI();
+            return;
+        }
+        document.documentElement._tslDocStyleBound = true;
+        /* Capture: the lab panel stops click bubbling so the menu can stay open. */
+        document.addEventListener('click', function (e) {
+            var regionBtn = e.target && e.target.closest && e.target.closest('[data-tsl-doc-region]');
+            var sizeBtn = e.target && e.target.closest && e.target.closest('button[data-tsl-doc-size]');
+            if (regionBtn || sizeBtn) {
+                var picked = sizeBtn
+                    ? sizeBtn.getAttribute('data-value')
+                    : regionBtn.getAttribute('data-value');
+                if (regionBtn && picked && picked !== 'web') {
+                    var currentId = getDocStyle().usePage ? getDocStyle().pageFormatId : '';
+                    if (pageSizeRegion(currentId) !== picked) {
+                        var group = PAGE_SIZE_GROUPS.filter(function (item) { return item.id === picked; })[0];
+                        picked = group && group.formats[0] ? group.formats[0].id : '';
+                    } else {
+                        picked = currentId;
+                    }
+                }
+                applyDocPageFormat(picked || '');
+                return;
+            }
+            var hyphenBtn = e.target && e.target.closest && e.target.closest('[data-tsl-doc-hyphen]');
+            var bleedBtn = e.target && e.target.closest && e.target.closest('[data-tsl-doc-bleed]');
+            var toggleBtn = hyphenBtn || bleedBtn;
+            if (!toggleBtn) {
+                return;
+            }
+            var panel = toggleBtn.closest('[data-tsl-doc-style]');
+            if (!panel) {
+                return;
+            }
+            var next = toggleBtn.getAttribute('aria-pressed') !== 'true';
+            setDocToggle(panel, hyphenBtn ? 'data-tsl-doc-hyphen' : 'data-tsl-doc-bleed', next);
+            if (bleedBtn) {
+                var bleedStyle = getDocStyle();
+                bleedStyle.useBleed = true;
+                bleedStyle.bleed = next;
+                saveDocStyle(bleedStyle);
+                relayoutForDocStyle();
+                syncDocStyleUI();
+                return;
+            }
+            applyDocStyleFromPanel(panel, false);
+        }, true);
+        document.addEventListener('change', function (e) {
+            var panel = e.target && e.target.closest && e.target.closest('[data-tsl-doc-style]');
+            if (!panel) {
+                return;
+            }
+            applyDocStyleFromPanel(panel, e.target.hasAttribute('data-tsl-doc-preset'));
+        }, true);
+        ensureDocStyleUI();
+    }
+
     function bindReadingPrefsUI(container) {
         if (!container) {
             return;
         }
         syncReadingPrefsUI(container);
+        bindDocStyleUI();
         container.addEventListener('click', function (e) {
             var toggle = e.target.closest('[data-tsl-pref-toggle]');
             if (toggle) {
@@ -9898,7 +10647,7 @@
             wrap.classList.remove('tsl-reader-player-mount');
             wrap.removeAttribute('data-tsl-mount');
             readerArticle._tslParsedEnvelope = parsed;
-            mountLeanHtml(wrap, parsed);
+            mountLeanHtml(wrap, applyDocStyle(parsed));
             applyTslLayoutVarsToArticle(findTslLeanArticle(wrap));
             applyLeanReadingPrefs(findTslLeanArticle(wrap));
             readerArticle._tslPlayer = { mode: 'scroll' };
@@ -9909,7 +10658,7 @@
         wrap.innerHTML = '';
         wrap.classList.add('tsl-reader-player-mount');
         wrap.setAttribute('data-tsl-mount', 'reader');
-        var root = render(wrap, parsed);
+        var root = remountTslMount(wrap, parsed);
         var player = {
             mode: 'pages',
             root: root,
@@ -10017,7 +10766,7 @@
         wrap.innerHTML = '';
         wrap.classList.add('tsl-reader-player-mount');
         wrap.setAttribute('data-tsl-mount', 'reader');
-        var root = render(wrap, parsed);
+        var root = remountTslMount(wrap, parsed);
         wrap._tslCompactRepaginate = function () {
             if (!tslCompactPagerHost()) {
                 return;
@@ -10133,6 +10882,8 @@
         mountReaderEnvelope: mountReaderEnvelope,
         syncReadingPrefsUI: syncReadingPrefsUI,
         bindReadingPrefsUI: bindReadingPrefsUI,
+        ensureDocStyleUI: ensureDocStyleUI,
+        getDocStyle: getDocStyle,
         resetReadingPrefs: resetReadingPrefs,
         collectDocumentOutline: collectDocumentOutline,
         collectTocEntries: collectTocEntries,
@@ -10155,4 +10906,12 @@
         blockRuleMapping: blockRuleMapping,
         applyLeanRuleClasses: applyLeanRuleClasses
     };
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bindDocStyleUI);
+        } else {
+            bindDocStyleUI();
+        }
+    }
 })(typeof window !== 'undefined' ? window : globalThis);
