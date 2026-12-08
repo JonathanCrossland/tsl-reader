@@ -1774,7 +1774,9 @@ img[data-tsl-expand-image]:focus-visible {
  *   image      { width }           → --tsl-image-width (10–100 %)
  * ======================================================================== */
 
-/* full-page: the box only — position comes from the halign / valign rules below. */
+/* full-page: the box only — position comes from the halign / valign rules below.
+   In pages the block is taken out of flow and pinned to the body, so its
+   min-height cannot grow the sheet past the fitted page (that clips the spread). */
 .tsl-block--full-page,
 .document-tsl .studio-lean-full-page {
     box-sizing: border-box;
@@ -1782,6 +1784,19 @@ img[data-tsl-expand-image]:focus-visible {
     min-height: calc(var(--tsl-page-h) - var(--tsl-pad-t) - var(--tsl-pad-b));
     display: flex;
     flex-direction: column;
+}
+
+.tsl-root[data-tsl-layout="pages"] .tsl-page:not([data-tsl-full-bleed="1"]) .tsl-body:has(.tsl-block--full-page) {
+    position: relative;
+}
+
+.tsl-root[data-tsl-layout="pages"] .tsl-block--full-page {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    margin: 0;
 }
 
 .tsl-full-page-inner,
@@ -2336,9 +2351,14 @@ img[data-tsl-expand-image]:focus-visible {
     page-break-after: always;
 }
 
-.document-tsl[data-tsl-layout="scroll"] .studio-lean-full-page {
+.document-tsl[data-tsl-layout="scroll"] .studio-lean-full-page,
+.tsl-root[data-tsl-layout="scroll"] .tsl-block--full-page {
+    box-sizing: border-box;
+    width: 100%;
     max-width: var(--tsl-page-w, 210mm);
+    min-height: var(--tsl-page-h, 297mm);
     margin: 0 auto 1.5rem;
+    padding: var(--tsl-pad-t, 12mm) var(--tsl-pad-out, var(--tsl-pad-o, 15mm)) var(--tsl-pad-b, 12mm);
     break-after: auto;
     page-break-after: auto;
 }

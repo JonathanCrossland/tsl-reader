@@ -1062,12 +1062,14 @@
         out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, label, href) {
             return '<a href="' + escapeHtml(href) + '">' + label + '</a>';
         });
-        out = out.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
-        out = out.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        /* Markers must flank the text (not whitespace, not a longer run) so a
+           dedication such as "*** ~ To Zita ~ ***" stays literal. */
+        out = out.replace(/(?<!\*)\*\*\*(?!\*|\s)(.+?)(?<!\*|\s)\*\*\*(?!\*)/g, '<strong><em>$1</em></strong>');
+        out = out.replace(/(?<!\*)\*\*(?!\*|\s)(.+?)(?<!\*|\s)\*\*(?!\*)/g, '<strong>$1</strong>');
         out = out.replace(/__(.+?)__/g, '<strong>$1</strong>');
         out = out.replace(/~~(.+?)~~/g, '<span class="tsl-md-strike">$1</span>');
         out = out.replace(/\+\+(.+?)\+\+/g, '<u>$1</u>');
-        out = out.replace(/\*(.+?)\*/g, '<em>$1</em>');
+        out = out.replace(/(?<!\*)\*(?!\*|\s)(.+?)(?<!\*|\s)\*(?!\*)/g, '<em>$1</em>');
         out = out.replace(/(?<![A-Za-z0-9])_([^_\n]+)_(?![A-Za-z0-9])/g, '<em>$1</em>');
         codeSlots.forEach(function (html, i) {
             out = out.replace('\x01TSL_CODE' + i + '\x01', html);
@@ -1895,6 +1897,19 @@
         return compactPagerVisualBudget(bottom);
     }
 
+    /** Author trim for pagination; compact viewports use stage-sized trim unless printing. */
+    function pageSpecForPagination(header, blocks) {
+        var page = header && header.page;
+        if (!page) {
+            return page;
+        }
+        var layoutMode = layoutModeForDocument(header, blocks);
+        if (layoutMode === 'pages' && tslCompactPagerHost() && !tslAuthorPrintLayout()) {
+            return compactViewportPageFromPrintSpec(page, documentHasPageFooterBlocks(blocks));
+        }
+        return page;
+    }
+
     /** Narrow viewports: paginate at the visible stage, not print trim (horizontal slides). */
     function compactViewportPageFromPrintSpec(page, hasPageFooter) {
         if (!page || !page.trimMM || !tslCompactPagerHost()) {
@@ -2138,7 +2153,10 @@
                 return stepLayoutSizeMeasured(step);
             }
             if (step.classList.contains('tsl-spread')) {
-                var spreadPages = step.querySelectorAll('.tsl-page:not([aria-hidden="true"])');
+                /* Count the blank verso/recto pad too. It is aria-hidden, but it still
+                   occupies a column; sizing the spread from the visible page alone
+                   clips the pair down the middle. */
+                var spreadPages = step.querySelectorAll('.tsl-page');
                 var n = spreadPages.length;
                 if (n < 1) {
                     spreadPages = step.querySelectorAll('.tsl-page');
@@ -3103,9 +3121,7 @@
         var page = header.page;
         var ty = header.typography;
         var layoutMode = layoutModeForDocument(header, blocks);
-        if (layoutMode === 'pages' && tslCompactPagerHost()) {
-            page = compactViewportPageFromPrintSpec(page, documentHasPageFooterBlocks(blocks));
-        }
+        page = pageSpecForPagination(header, blocks);
         var root = document.createElement('div');
         root.className = 'tsl-root';
         root.setAttribute('data-tsl-layout', layoutMode);
@@ -4598,6 +4614,12 @@
         if (!page || typeof page !== 'object') {
             return null;
         }
+        var trimMM = page.trimMM;
+        if (trimMM && typeof trimMM === 'object'
+            && trimMM.width != null && trimMM.height != null
+            && isFinite(Number(trimMM.width)) && isFinite(Number(trimMM.height))) {
+            return { w: Number(trimMM.width) + 'mm', h: Number(trimMM.height) + 'mm' };
+        }
         var trimIn = page.trimIn;
         if (trimIn && typeof trimIn === 'object') {
             var iw = trimIn.width != null ? trimIn.width : trimIn.w;
@@ -4605,12 +4627,6 @@
             if (iw != null && ih != null && isFinite(Number(iw)) && isFinite(Number(ih))) {
                 return { w: Number(iw) + 'in', h: Number(ih) + 'in' };
             }
-        }
-        var trimMM = page.trimMM;
-        if (trimMM && typeof trimMM === 'object'
-            && trimMM.width != null && trimMM.height != null
-            && isFinite(Number(trimMM.width)) && isFinite(Number(trimMM.height))) {
-            return { w: Number(trimMM.width) + 'mm', h: Number(trimMM.height) + 'mm' };
         }
         return null;
     }
@@ -4715,24 +4731,19 @@
             return;
         }
         tslPrintBound = true;
+        var tslPrintJobRemounted = false;
         window.addEventListener('beforeprint', function () {
             /* Ctrl/Cmd+P and host print buttons: lock @page size before layout. */
-            var size = prepareTslPrint();
-            rerenderAllTslMounts();
-            if (!document.querySelectorAll) {
-                return;
-            }
-            document.querySelectorAll('.tsl-root').forEach(function (root) {
-                root.setAttribute('data-tsl-print-all', '1');
-                updateTslPrintPageRule(root);
-                if (typeof root._tslPagerPreparePrint === 'function') {
-                    root._tslPagerPreparePrint();
-                } else if (typeof root._tslPagerClearStage === 'function') {
-                    root._tslPagerClearStage();
-                }
-            });
-            if (size) {
-                updateTslPrintPageRule(document.querySelector('.tsl-root'));
+            tslPrintJobRemounted = false;
+            prepareTslPrint();
+            if (anyMountNeedsPrintRemount()) {
+                tslPrintJobRemounted = true;
+                rerenderAllTslMounts();
+                prepareTslPrint();
+            } else if (document.querySelectorAll) {
+                document.querySelectorAll('.tsl-root').forEach(function (root) {
+                    applyReadingPrefs(root);
+                });
             }
         });
         window.addEventListener('afterprint', function () {
@@ -4742,7 +4753,16 @@
                     root.removeAttribute('data-tsl-print-all');
                 });
             }
-            rerenderAllTslMounts();
+            if (tslPrintJobRemounted) {
+                tslPrintJobRemounted = false;
+                rerenderAllTslMounts();
+                return;
+            }
+            if (document.querySelectorAll) {
+                document.querySelectorAll('.tsl-root').forEach(function (root) {
+                    applyReadingPrefs(root);
+                });
+            }
         });
     }
 
@@ -5382,6 +5402,71 @@
         });
     }
 
+    function cssVarLengthMm(root, name) {
+        if (!root) {
+            return NaN;
+        }
+        var raw = (root.style.getPropertyValue(name) || '').trim();
+        if (!raw && typeof getComputedStyle === 'function') {
+            raw = (getComputedStyle(root).getPropertyValue(name) || '').trim();
+        }
+        var m = /^([\d.]+)\s*mm$/i.exec(raw);
+        return m ? parseFloat(m[1]) : NaN;
+    }
+
+    /** Full repagination for print only when screen layout differs from author trim. */
+    function mountNeedsPrintRemount(mount) {
+        if (!mount || !mount._tslParsed || !mount._tslParsed.header) {
+            return false;
+        }
+        var parsed = mount._tslParsed;
+        var blocks = parsed.blocks || [];
+        var layoutMode = layoutModeForDocument(parsed.header, blocks);
+        var root = mount.querySelector('.tsl-root');
+        if (layoutMode !== 'pages') {
+            return false;
+        }
+        if (!root) {
+            return true;
+        }
+        if (root.getAttribute('data-tsl-paginating') === '1') {
+            return true;
+        }
+        if (readerSizeScale(getReadingPrefs().size) !== 1) {
+            return true;
+        }
+        if (tslCompactPagerHost()) {
+            return true;
+        }
+        var author = parsed.header.page && parsed.header.page.trimMM;
+        if (!author) {
+            return false;
+        }
+        var curW = cssVarLengthMm(root, '--tsl-page-w');
+        var curH = cssVarLengthMm(root, '--tsl-page-h');
+        if (!isFinite(curW) || !isFinite(curH)) {
+            return true;
+        }
+        if (Math.abs(curW - Number(author.width)) > 0.6
+            || Math.abs(curH - Number(author.height)) > 0.6) {
+            return true;
+        }
+        return false;
+    }
+
+    function anyMountNeedsPrintRemount() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) {
+            return false;
+        }
+        var need = false;
+        document.querySelectorAll('[data-tsl-mount]').forEach(function (mount) {
+            if (mountNeedsPrintRemount(mount)) {
+                need = true;
+            }
+        });
+        return need;
+    }
+
     function applyReadingPrefs(root) {
         if (!root) {
             return;
@@ -5645,7 +5730,9 @@
         m = id.match(/^tsl-h-(.+)$/);
         if (m) {
             for (i = 0; i < scopes.length; i += 1) {
-                var blockNodes = scopes[i].querySelectorAll('[data-tsl-block-id="' + m[1] + '"]');
+                var blockNodes = scopes[i].querySelectorAll(
+                    '[data-tsl-block-id="' + m[1] + '"], [data-block-id="' + m[1] + '"]'
+                );
                 var b;
                 for (b = 0; b < blockNodes.length; b += 1) {
                     el = pickAnchorElement(blockNodes[b], root);
@@ -5659,7 +5746,9 @@
         m = id.match(/^h-(.+)$/);
         if (m) {
             for (i = 0; i < scopes.length; i += 1) {
-                el = scopes[i].querySelector('[data-tsl-block-id="' + m[1] + '"]');
+                el = scopes[i].querySelector(
+                    '[data-tsl-block-id="' + m[1] + '"], [data-block-id="' + m[1] + '"]'
+                );
                 el = pickAnchorElement(el, root);
                 if (el) {
                     return el;
@@ -5700,6 +5789,87 @@
         return scope;
     }
 
+    /** Nearest scrollable ancestor used for lean / scroll reading (lab stage, reader page). */
+    function tslReadingScrollContainer(fromEl) {
+        if (fromEl && fromEl.closest) {
+            var labStage = fromEl.closest('.tsl-lab-stage');
+            if (labStage && (labStage.getAttribute('data-tsl-lab-scroll') === '1'
+                || labStage.querySelector('.document-tsl[data-tsl-layout="scroll"]'))) {
+                return labStage;
+            }
+            var readerPage = fromEl.closest('[data-reader-page]');
+            if (readerPage) {
+                return readerPage;
+            }
+        }
+        var node = fromEl && fromEl.parentElement;
+        while (node && node !== document.documentElement) {
+            try {
+                var style = window.getComputedStyle(node);
+                var oy = style.overflowY;
+                if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay')
+                    && node.scrollHeight > node.clientHeight + 2) {
+                    return node;
+                }
+            } catch (e) { /* ignore */ }
+            node = node.parentElement;
+        }
+        var stage = document.querySelector('.tsl-lab-stage[data-tsl-lab-scroll="1"]');
+        if (stage) {
+            return stage;
+        }
+        return document.querySelector('[data-reader-page]') || null;
+    }
+
+    function scrollTslElementIntoView(el, opts) {
+        opts = opts || {};
+        if (!el) {
+            return false;
+        }
+        var behavior = opts.behavior === 'auto' ? 'auto' : 'smooth';
+        var pad = typeof opts.offset === 'number' ? opts.offset : 48;
+        var center = opts.block === 'center';
+        var scroller = tslReadingScrollContainer(el);
+        if (scroller) {
+            var sr = scroller.getBoundingClientRect();
+            var er = el.getBoundingClientRect();
+            var delta = er.top - sr.top;
+            if (center) {
+                delta -= (sr.height - er.height) / 2;
+            } else {
+                delta -= pad;
+            }
+            scroller.scrollTo({
+                top: Math.max(0, scroller.scrollTop + delta),
+                behavior: behavior
+            });
+            return true;
+        }
+        el.scrollIntoView({ behavior: behavior, block: center ? 'center' : 'start' });
+        return true;
+    }
+
+    function effectiveTslNavLayout(navRoot, target) {
+        if (target && target.closest) {
+            if (target.closest('.tsl-pages, .tsl-pager-viewport')) {
+                return 'pages';
+            }
+            if (target.closest('.studio-lean-tsl, .document-tsl[data-tsl-layout="scroll"]')) {
+                return 'scroll';
+            }
+        }
+        var layout = navRoot && navRoot.getAttribute && navRoot.getAttribute('data-tsl-layout');
+        if (layout === 'scroll' || layout === 'pages') {
+            return layout;
+        }
+        var host = navRoot && navRoot.closest
+            && navRoot.closest('[data-tsl-mount], [data-reader-article], .document-tsl');
+        if (host && host.getAttribute('data-tsl-layout') === 'scroll') {
+            return 'scroll';
+        }
+        return getTslLayout();
+    }
+
     function navigateToInDocumentAnchor(target, root) {
         if (!target) {
             return false;
@@ -5708,19 +5878,17 @@
         if (!navRoot) {
             navRoot = target.closest('.tsl-root, .studio-lean-tsl, .document-tsl') || target;
         }
-        var layout = navRoot.getAttribute && navRoot.getAttribute('data-tsl-layout');
-        if (!layout || layout === 'pages') {
-            layout = getTslLayout();
-        }
+        var layout = effectiveTslNavLayout(navRoot, target);
         var pagerRoot = resolveTslPagerRoot(navRoot, target);
-        if (layout === 'pages' && pagerRoot && typeof pagerRoot._tslPagerGoToElement === 'function') {
+        if (layout === 'pages' && pagerRoot && typeof pagerRoot._tslPagerGoToElement === 'function'
+            && target.closest && target.closest('.tsl-pages')) {
             var ok = pagerRoot._tslPagerGoToElement(target);
             if (ok && target.id && history.replaceState) {
                 history.replaceState(null, '', '#' + target.id);
             }
             return ok;
         }
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        scrollTslElementIntoView(target, { behavior: 'smooth' });
         if (target.id && history.replaceState) {
             history.replaceState(null, '', '#' + target.id);
         }
@@ -8939,8 +9107,12 @@
     }
 
     function addLeanBlockDataAttrs(innerHtml, block) {
-        var id = block.id ? ' data-block-id="' + escapeHtml(block.id) + '"' : '';
-        var type = block.type ? ' data-block-type="' + escapeHtml(block.type) + '"' : '';
+        var id = block.id
+            ? ' data-block-id="' + escapeHtml(block.id) + '" data-tsl-block-id="' + escapeHtml(block.id) + '"'
+            : '';
+        var type = block.type
+            ? ' data-block-type="' + escapeHtml(block.type) + '" data-tsl-block-type="' + escapeHtml(block.type) + '"'
+            : '';
         if (!id && !type) {
             return innerHtml;
         }
@@ -9968,6 +10140,7 @@
         findInDocumentAnchorTarget: findInDocumentAnchorTarget,
         navigateToInDocumentAnchor: navigateToInDocumentAnchor,
         navigateTslDocumentHash: navigateTslDocumentHash,
+        scrollTslElementIntoView: scrollTslElementIntoView,
         bindInDocumentAnchorClicks: bindInDocumentAnchorClicks,
         bindFootnoteClicks: bindFootnoteClicks,
         bindTslExpandOverlays: bindTslExpandOverlays,

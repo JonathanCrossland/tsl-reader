@@ -14,6 +14,9 @@
     var labScrollStage = null;
     var labScrollHandler = null;
     var scrollSaveTimer = null;
+    var labContentsOutline = [];
+    var labContentsActiveId = '';
+    var labContentsSyncRaf = 0;
     var activeDocumentKey = '';
     var labRestoringProgress = false;
     var LAB_PROGRESS_PREFIX = 'tsl:lab-progress:';
@@ -88,21 +91,63 @@
         if (!mount) {
             return null;
         }
+        var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
+        if (layout === 'scroll') {
+            return mount.querySelector('.studio-lean-tsl')
+                || mount.querySelector('.document-tsl')
+                || mount.firstElementChild;
+        }
         return mount.querySelector('.tsl-root')
             || mount.querySelector('.studio-lean-tsl')
             || mount.firstElementChild;
     }
 
-    function blockElementById(blockId) {
-        var root = readerContentRoot();
-        if (!root || !blockId) {
+    function labReadingViewportMidY() {
+        var stage = document.querySelector('.tsl-lab-stage');
+        if (stage) {
+            var r = stage.getBoundingClientRect();
+            return r.top + Math.min(r.height * 0.35, Math.max(0, r.height - 80));
+        }
+        return window.innerHeight * 0.35;
+    }
+
+    function blockIdFromElement(el) {
+        if (!el || !el.getAttribute) {
+            return '';
+        }
+        return el.getAttribute('data-tsl-block-id') || el.getAttribute('data-block-id') || '';
+    }
+
+    function queryBlockById(root, blockId) {
+        if (!root || !blockId || !root.querySelector) {
             return null;
         }
+        var esc = blockId;
         try {
-            return root.querySelector('[data-tsl-block-id="' + CSS.escape(blockId) + '"]');
-        } catch (e) {
-            return root.querySelector('[data-tsl-block-id="' + String(blockId).replace(/"/g, '') + '"]');
+            esc = CSS.escape(blockId);
+        } catch (e) { /* use raw */ }
+        return root.querySelector('[data-tsl-block-id="' + esc + '"]')
+            || root.querySelector('[data-block-id="' + esc + '"]');
+    }
+
+    function labNavigateHashForBlockId(blockId) {
+        if (!blockId) {
+            return '';
         }
+        var id = String(blockId).replace(/^#/, '');
+        if (id.indexOf('tsl-h-') === 0) {
+            return '#' + id;
+        }
+        return '#tsl-h-' + id;
+    }
+
+    function blockElementById(blockId) {
+        var root = readerContentRoot();
+        var el = queryBlockById(root, blockId);
+        if (el) {
+            return el;
+        }
+        return queryBlockById(mount, blockId);
     }
 
     function labHighlightSupported() {
@@ -249,9 +294,15 @@
         }
         try {
             var focusRange = ranges[occ];
-            var focusNode = focusRange.startContainer;
-            if (focusNode && focusNode.parentElement) {
-                focusNode.parentElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            var focusEl = focusRange.startContainer.nodeType === 1
+                ? focusRange.startContainer
+                : focusRange.startContainer.parentElement;
+            if (focusEl) {
+                if (TalesmithTsl.scrollTslElementIntoView) {
+                    TalesmithTsl.scrollTslElementIntoView(focusEl, { block: 'center', behavior: 'smooth' });
+                } else {
+                    focusEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
             }
         } catch (e) { /* ignore */ }
     }
@@ -284,29 +335,42 @@
 
     function navigateToBlock(blockId, highlightOpts, navOpts) {
         navOpts = navOpts || {};
-        var el = blockElementById(blockId);
-        if (!el) {
+        if (!blockId) {
             return false;
         }
-        var pagerRoot = mount && mount.querySelector('.tsl-root');
-        var navRoot = pagerRoot || readerContentRoot() || mount;
+        var scope = mount || readerContentRoot();
+        var hash = labNavigateHashForBlockId(blockId);
         var ok = false;
-        if (TalesmithTsl.navigateToInDocumentAnchor) {
-            ok = TalesmithTsl.navigateToInDocumentAnchor(el, navRoot);
-        } else {
-            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (TalesmithTsl.navigateTslDocumentHash && hash && scope) {
+            ok = TalesmithTsl.navigateTslDocumentHash(hash, scope);
+        }
+        var el = blockElementById(blockId);
+        if (!ok && el && TalesmithTsl.navigateToInDocumentAnchor) {
+            ok = TalesmithTsl.navigateToInDocumentAnchor(el, scope || readerContentRoot());
+        }
+        if (!ok && el) {
+            if (TalesmithTsl.scrollTslElementIntoView) {
+                TalesmithTsl.scrollTslElementIntoView(el, { behavior: 'smooth', offset: 56 });
+            } else {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
             ok = true;
+        }
+        if (!ok) {
+            return false;
         }
         if (ok) {
             if (navOpts.closePanel !== false) {
                 setLabPanelOpen(false);
             }
+            scheduleLabContentsSync();
             var opts = highlightOpts || null;
             var tries = 0;
             function tryHighlight() {
                 tries += 1;
                 if (blockElementById(blockId)) {
                     applyDocHighlight(blockId, opts);
+                    scheduleLabContentsSync();
                     return;
                 }
                 if (tries < 12) {
@@ -387,8 +451,11 @@
         if (!root || !query) {
             return hits;
         }
-        root.querySelectorAll('[data-tsl-block-id]').forEach(function (el) {
-            var blockId = el.getAttribute('data-tsl-block-id');
+        root.querySelectorAll('[data-tsl-block-id], [data-block-id]').forEach(function (el) {
+            if (el.closest('[aria-hidden="true"], .tsl-measure-page, .tsl-measure-chrome')) {
+                return;
+            }
+            var blockId = blockIdFromElement(el);
             if (!blockId) {
                 return;
             }
@@ -592,15 +659,17 @@
                 }
             }
         }
-        var stage = document.querySelector('.tsl-lab-stage');
-        var viewMid = stage
-            ? stage.getBoundingClientRect().top + stage.clientHeight * 0.35
-            : window.innerHeight * 0.35;
+        var viewMid = labReadingViewportMidY();
+        var viewTop = viewMid - 400;
+        var viewBottom = viewMid + 400;
         var best = null;
         var bestDist = Infinity;
-        root.querySelectorAll('[data-tsl-block-id]').forEach(function (el) {
+        root.querySelectorAll('[data-tsl-block-id], [data-block-id]').forEach(function (el) {
+            if (el.closest('[aria-hidden="true"], .tsl-measure-page')) {
+                return;
+            }
             var r = el.getBoundingClientRect();
-            if (r.bottom < 0 || r.top > window.innerHeight) {
+            if (r.bottom < viewTop || r.top > viewBottom) {
                 return;
             }
             var mid = (r.top + r.bottom) / 2;
@@ -655,7 +724,7 @@
             setStatus('Could not find a position to bookmark.', true);
             return;
         }
-        var blockId = el.getAttribute('data-tsl-block-id');
+        var blockId = blockIdFromElement(el);
         if (!blockId) {
             setStatus('Could not find a position to bookmark.', true);
             return;
@@ -1060,7 +1129,9 @@
                 updateFabReadProgress(readProgressFromPager(root));
                 persistReadingProgress();
                 showLabFabTransient();
+                scheduleLabContentsSync();
             });
+            scheduleLabContentsSync();
             return;
         }
         if (layout === 'scroll') {
@@ -1068,6 +1139,7 @@
             if (stage) {
                 labScrollHandler = function () {
                     updateFabReadProgress(readProgressFromScroll(stage));
+                    scheduleLabContentsSync();
                     clearTimeout(scrollSaveTimer);
                     scrollSaveTimer = setTimeout(function () {
                         persistReadingProgress();
@@ -1077,11 +1149,13 @@
                 stage.addEventListener('scroll', labScrollHandler, { passive: true });
                 requestAnimationFrame(function () {
                     updateFabReadProgress(readProgressFromScroll(stage));
+                    scheduleLabContentsSync();
                 });
                 return;
             }
         }
         updateFabReadProgress(0);
+        scheduleLabContentsSync();
     }
 
     function setContentsOpen(open) {
@@ -1103,7 +1177,135 @@
         }
     }
 
+    function labContentsReadingLineY() {
+        var stage = document.querySelector('.tsl-lab-stage');
+        if (stage) {
+            var r = stage.getBoundingClientRect();
+            return r.top + Math.min(140, Math.max(64, r.height * 0.22));
+        }
+        return 140;
+    }
+
+    function collectLabOutlineHeadings() {
+        var root = readerContentRoot();
+        if (!root) {
+            return [];
+        }
+        var out = [];
+        root.querySelectorAll('h1, h2, h3').forEach(function (h) {
+            if (!(h.textContent || '').trim()) {
+                return;
+            }
+            if (h.closest('.studio-lean-toc, .tsl-toc, [data-tsl-block-type="toc"]')) {
+                return;
+            }
+            if (h.closest('[aria-hidden="true"], .tsl-measure-page, .tsl-measure-chrome')) {
+                return;
+            }
+            var blockId = blockIdFromElement(h);
+            if (!blockId && h.id && h.id.indexOf('tsl-h-') === 0) {
+                blockId = h.id.slice(6);
+            }
+            if (!blockId) {
+                return;
+            }
+            out.push({ el: h, blockId: blockId });
+        });
+        return out;
+    }
+
+    function activeLabContentsBlockId() {
+        var headings = collectLabOutlineHeadings();
+        if (!headings.length) {
+            return '';
+        }
+        var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
+        if (layout === 'pages') {
+            var root = mount && mount.querySelector('.tsl-root');
+            var stepFn = root && root._tslPagerStepForElement;
+            var infoFn = root && root._tslPagerInfo;
+            if (!root || typeof stepFn !== 'function' || typeof infoFn !== 'function') {
+                return '';
+            }
+            var step = infoFn.call(root).index;
+            var best = '';
+            var bestStep = -1;
+            headings.forEach(function (item) {
+                var s = stepFn.call(root, item.el);
+                if (s >= 0 && s <= step && s >= bestStep) {
+                    bestStep = s;
+                    best = item.blockId;
+                }
+            });
+            return best;
+        }
+        var line = labContentsReadingLineY();
+        var active = '';
+        headings.forEach(function (item) {
+            if (item.el.getBoundingClientRect().top <= line + 1) {
+                active = item.blockId;
+            }
+        });
+        return active || headings[0].blockId;
+    }
+
+    function scrollLabContentsItemIntoView(link) {
+        if (!link || !contentsNav) {
+            return;
+        }
+        var rr = link.getBoundingClientRect();
+        var br = contentsNav.getBoundingClientRect();
+        if (rr.top < br.top + 56 || rr.bottom > br.bottom - 20) {
+            contentsNav.scrollTop += rr.top - br.top - br.height / 3;
+        }
+    }
+
+    function syncLabContentsActive() {
+        if (!contentsNav || !labContentsOutline.length) {
+            return;
+        }
+        var activeId = activeLabContentsBlockId();
+        if (!activeId) {
+            return;
+        }
+        var changed = activeId !== labContentsActiveId;
+        labContentsActiveId = activeId;
+        var activeIndex = -1;
+        var i;
+        for (i = 0; i < labContentsOutline.length; i += 1) {
+            if (labContentsOutline[i].id === activeId) {
+                activeIndex = i;
+                break;
+            }
+        }
+        labContentsOutline.forEach(function (entry, idx) {
+            var isCur = entry.id === activeId;
+            entry.link.classList.toggle('is-cur', isCur);
+            entry.link.classList.toggle('is-read', activeIndex >= 0 && idx < activeIndex);
+            if (isCur) {
+                entry.link.setAttribute('aria-current', 'location');
+            } else {
+                entry.link.removeAttribute('aria-current');
+            }
+        });
+        if (changed && activeIndex >= 0) {
+            scrollLabContentsItemIntoView(labContentsOutline[activeIndex].link);
+        }
+    }
+
+    function scheduleLabContentsSync() {
+        if (labContentsSyncRaf) {
+            return;
+        }
+        labContentsSyncRaf = requestAnimationFrame(function () {
+            labContentsSyncRaf = 0;
+            syncLabContentsActive();
+        });
+    }
+
     function rebuildLabContents(parsed) {
+        labContentsOutline = [];
+        labContentsActiveId = '';
         if (!contentsNav || !parsed || !TalesmithTsl.collectDocumentOutline) {
             return;
         }
@@ -1120,6 +1322,7 @@
             var a = document.createElement('a');
             a.className = 'tsl-lab-toc-link tsl-lab-toc-link--h' + e.level;
             a.href = '#' + TalesmithTsl.headingAnchorId({ id: e.id });
+            a.setAttribute('data-tsl-lab-toc-block', e.id);
             var label = document.createElement('span');
             label.className = 'tsl-lab-toc-label';
             label.textContent = e.text;
@@ -1129,12 +1332,16 @@
                 var hash = a.getAttribute('href');
                 if (TalesmithTsl.navigateTslDocumentHash && mount) {
                     if (TalesmithTsl.navigateTslDocumentHash(hash, mount)) {
+                        labContentsActiveId = e.id;
+                        scheduleLabContentsSync();
                         return;
                     }
                 }
             });
             contentsNav.appendChild(a);
+            labContentsOutline.push({ id: e.id, level: e.level, link: a });
         });
+        scheduleLabContentsSync();
     }
 
     if (contentsToggle) {
@@ -1171,7 +1378,10 @@
         if (settings && TalesmithTsl.syncReadingPrefsUI) {
             TalesmithTsl.syncReadingPrefsUI(settings);
         }
-        requestAnimationFrame(wireLabReadProgress);
+        requestAnimationFrame(function () {
+            wireLabReadProgress();
+            scheduleLabContentsSync();
+        });
     });
     syncChromeTheme();
 
@@ -1204,8 +1414,12 @@
         restoreAfterRender = false;
         requestAnimationFrame(function () {
             wireLabReadProgress();
+            scheduleLabContentsSync();
             if (restore) {
-                requestAnimationFrame(restoreLabReadingPosition);
+                requestAnimationFrame(function () {
+                    restoreLabReadingPosition();
+                    scheduleLabContentsSync();
+                });
             }
         });
     });

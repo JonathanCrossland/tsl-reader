@@ -1238,8 +1238,22 @@ label.tsl-lab-iconbtn {
     background: var(--lab-accent-soft);
 }
 
+.tsl-lab-toc-link.is-read {
+    color: var(--lab-ink-muted);
+}
+
+.tsl-lab-toc-link.is-cur {
+    background: var(--lab-accent-soft);
+    color: var(--lab-ink);
+    font-weight: 600;
+}
+
 .tsl-lab-toc-link:hover .tsl-lab-toc-label {
     text-decoration: underline;
+}
+
+.tsl-lab-toc-link.is-cur .tsl-lab-toc-label {
+    text-decoration: none;
 }
 
 .tsl-lab-toc-link--h2 {
