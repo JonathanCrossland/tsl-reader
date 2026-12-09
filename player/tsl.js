@@ -1766,10 +1766,12 @@
         if (layoutMode === 'pages' && tslCompactPagerHost()) {
             return 'any';
         }
+        /* Left/right keeps the 2-up spread. Fixed margins equalize the pads; they do not drop a page. */
         if (layoutMode === 'pages') {
             return physicalSide(physicalIndex, 'right');
         }
-        if (header.page.kind === 'print' && header.page.usePrintGutters) {
+        var page = header && header.page;
+        if (page && page.kind === 'print' && page.usePrintGutters) {
             return physicalSide(physicalIndex, 'right');
         }
         return 'any';
@@ -3502,7 +3504,8 @@
             var trim = pageTrimWidthPx();
             var out = parseCssLengthToPx(root, page.marginsMM.outside + 'mm');
             var gut = parseCssLengthToPx(root, page.marginsMM.gutter + 'mm');
-            return pageBodyInnerWidthPxPure(trim, out, gut, side || 'any');
+            var mirrored = page.kind === 'print' && page.usePrintGutters;
+            return pageBodyInnerWidthPxPure(trim, out, gut, mirrored ? (side || 'any') : 'any');
         }
 
         function measurePageContentWidthPx(side) {
@@ -4681,13 +4684,18 @@
         var trim = (page && page.trimMM) || { width: 210, height: 297 };
         var margins = (page && page.marginsMM) || { top: 12, bottom: 12, outside: 15, gutter: 15 };
         var bleed = pageBleedMm(page);
+        var outsideMm = (Number(margins.outside) || 0) + bleed;
+        var gutterMm = (Number(margins.gutter) || 0) + bleed;
+        if (!(page && page.kind === 'print' && page.usePrintGutters)) {
+            gutterMm = outsideMm;
+        }
         return {
             pageWidthMm: Number(trim.width) + bleed * 2,
             pageHeightMm: Number(trim.height) + bleed * 2,
             padTopMm: (Number(margins.top) || 0) + bleed,
             padBottomMm: (Number(margins.bottom) || 0) + bleed,
-            padOutsideMm: (Number(margins.outside) || 0) + bleed,
-            padGutterMm: (Number(margins.gutter) || 0) + bleed,
+            padOutsideMm: outsideMm,
+            padGutterMm: gutterMm,
             bleedMm: bleed
         };
     }
@@ -4947,8 +4955,8 @@
             typography: null,
             usePage: false,
             pageFormatId: '',
-            useBleed: false,
-            bleed: false
+            usePrintMargins: false,
+            printMargins: false
         };
     }
 
@@ -4962,8 +4970,8 @@
         base.presetId = typeof stored.presetId === 'string' ? stored.presetId : '';
         base.usePage = !!stored.usePage;
         base.pageFormatId = typeof stored.pageFormatId === 'string' ? stored.pageFormatId : '';
-        base.useBleed = !!stored.useBleed;
-        base.bleed = !!stored.bleed;
+        base.usePrintMargins = !!stored.usePrintMargins;
+        base.printMargins = !!stored.printMargins;
         if (stored.typography && typeof stored.typography === 'object') {
             base.typography = stored.typography;
         }
@@ -4972,7 +4980,7 @@
 
     function docStyleActive() {
         var style = getDocStyle();
-        return !!(style.useTypography || style.usePage || style.useBleed);
+        return !!(style.useTypography || style.usePage || style.usePrintMargins);
     }
 
     function stylePresetById(id) {
@@ -5014,11 +5022,24 @@
             gutter: Math.round(preset[5] * IN * 100) / 100
         };
         page.usePrintGutters = true;
-        var outPad = page.marginsMM.outside;
-        var inPad = page.marginsMM.gutter;
+        applyPrintMarginsMode(page, true);
+        return page;
+    }
+
+    /** Print margins mirror a wider inside edge. Fixed margins use the outside value on both sides. */
+    function applyPrintMarginsMode(page, printMargins) {
+        if (!page) {
+            return page;
+        }
+        var margins = page.marginsMM || {};
+        var outside = margins.outside != null ? margins.outside : 15;
+        var inside = margins.gutter != null ? margins.gutter : outside;
+        var on = !!printMargins && page.kind === 'print';
+        page.usePrintGutters = on;
+        var inner = on ? inside : outside;
         page.sidesMM = {
-            left: { left: outPad, right: inPad },
-            right: { left: inPad, right: outPad }
+            left: { left: outside, right: inner },
+            right: { left: inner, right: outside }
         };
         return page;
     }
@@ -5047,7 +5068,7 @@
     /** Reader override of author typography and page format. Source envelope stays intact. */
     function applyDocStyle(parsed) {
         var style = getDocStyle();
-        if (!parsed || !parsed.header || (!style.useTypography && !style.usePage && !style.useBleed)) {
+        if (!parsed || !parsed.header || (!style.useTypography && !style.usePage && !style.usePrintMargins)) {
             return parsed;
         }
         var header = Object.assign({}, parsed.header);
@@ -5056,10 +5077,8 @@
         if (style.usePage && (style.pageFormatId === 'web' || PAGE_FORMATS[style.pageFormatId])) {
             header.page = pageFromFormatId(style.pageFormatId, header.page);
         }
-        if (style.useBleed) {
-            header.page.bleed = style.bleed
-                ? { topMM: 3, bottomMM: 3, outsideMM: 3, gutterMM: 3 }
-                : null;
+        if (style.usePrintMargins) {
+            applyPrintMarginsMode(header.page, style.printMargins);
         }
         if (style.useTypography) {
             header.typography = typographyFromDocStyle(style, header.typography);
@@ -7073,7 +7092,7 @@
         html += docStyleRow('Spacing', '<input type="number" class="tsl-doc-style-num" min="0" max="36" step="1" data-tsl-doc-space aria-label="Paragraph spacing in points">');
         html += '<div class="tsl-lab-read-row tsl-doc-style-pair">';
         html += docStyleToggle('Hyphenation', 'data-tsl-doc-hyphen');
-        html += docStyleToggle('Bleed', 'data-tsl-doc-bleed');
+        html += docStyleToggle('Print margins', 'data-tsl-doc-print-margins');
         html += '</div></div>';
         return html;
     }
@@ -7251,12 +7270,15 @@
                 hyphenEl.setAttribute('aria-pressed', hyphenOn ? 'true' : 'false');
                 hyphenEl.textContent = hyphenOn ? 'On' : 'Off';
             }
-            var bleedOn = style.useBleed ? !!style.bleed : publishedBleedOn();
-            var bleedEl = panel.querySelector('[data-tsl-doc-bleed]');
-            if (bleedEl) {
-                bleedEl.classList.toggle('is-on', bleedOn);
-                bleedEl.setAttribute('aria-pressed', bleedOn ? 'true' : 'false');
-                bleedEl.textContent = bleedOn ? 'On' : 'Off';
+            var printMarginsOn = style.usePrintMargins ? !!style.printMargins : publishedPrintMarginsOn();
+            var printMarginsEl = panel.querySelector('[data-tsl-doc-print-margins]');
+            if (printMarginsEl) {
+                printMarginsEl.classList.toggle('is-on', printMarginsOn);
+                printMarginsEl.setAttribute('aria-pressed', printMarginsOn ? 'true' : 'false');
+                printMarginsEl.textContent = printMarginsOn ? 'Print' : 'Fixed';
+                printMarginsEl.setAttribute('title', printMarginsOn
+                    ? 'Inside margin is wider and swaps on facing pages'
+                    : 'Same margin on both sides');
             }
         });
     }
@@ -7273,8 +7295,9 @@
         return (header && header.page) || {};
     }
 
-    function publishedBleedOn() {
-        return pageBleedMm(publishedPage()) > 0;
+    function publishedPrintMarginsOn() {
+        var page = publishedPage();
+        return !!(page && page.kind === 'print' && page.usePrintGutters !== false);
     }
 
     function setDocToggle(panel, attr, on) {
@@ -7447,8 +7470,8 @@
                 return;
             }
             var hyphenBtn = e.target && e.target.closest && e.target.closest('[data-tsl-doc-hyphen]');
-            var bleedBtn = e.target && e.target.closest && e.target.closest('[data-tsl-doc-bleed]');
-            var toggleBtn = hyphenBtn || bleedBtn;
+            var printMarginsBtn = e.target && e.target.closest && e.target.closest('[data-tsl-doc-print-margins]');
+            var toggleBtn = hyphenBtn || printMarginsBtn;
             if (!toggleBtn) {
                 return;
             }
@@ -7457,12 +7480,14 @@
                 return;
             }
             var next = toggleBtn.getAttribute('aria-pressed') !== 'true';
-            setDocToggle(panel, hyphenBtn ? 'data-tsl-doc-hyphen' : 'data-tsl-doc-bleed', next);
-            if (bleedBtn) {
-                var bleedStyle = getDocStyle();
-                bleedStyle.useBleed = true;
-                bleedStyle.bleed = next;
-                saveDocStyle(bleedStyle);
+            if (hyphenBtn) {
+                setDocToggle(panel, 'data-tsl-doc-hyphen', next);
+            }
+            if (printMarginsBtn) {
+                var marginStyle = getDocStyle();
+                marginStyle.usePrintMargins = true;
+                marginStyle.printMargins = next;
+                saveDocStyle(marginStyle);
                 relayoutForDocStyle();
                 if (typeof document !== 'undefined') {
                     document.querySelectorAll('.tsl-root').forEach(function (root) {
