@@ -569,7 +569,7 @@
         var type = block.type || '';
         if (type === 'code' || type === 'footnotes' || type === 'newpage' || type === 'divider'
             || type === 'pageheader' || type === 'pagefooter' || type === 'document'
-            || type === 'toc' || type === 'image-index' || type === 'front-cover'
+            || type === 'toc' || type === 'image-index' || type === 'front-cover' || type === 'back-cover'
             || type === 'colophon' || type === 'comic-page' || type === 'poetry') {
             return fields;
         }
@@ -1194,7 +1194,7 @@
 
     var TSL_LAYOUT_BREAK_TYPES = {
         pageheader: 1, pagefooter: 1, newpage: 1, document: 1,
-        'manuscript-title': 1, 'image-index': 1, 'full-page': 1, 'front-cover': 1,
+        'manuscript-title': 1, 'image-index': 1, 'full-page': 1, 'front-cover': 1, 'back-cover': 1,
         'comic-page': 1, paywall: 1, toc: 1, index: 1
     };
 
@@ -1319,6 +1319,7 @@
             // chrome — so it is validated for round-trip but maps to no player class. The
             // full-bleed page itself is pagination (startPage fullBleed), not a block property.
             'front-cover': { expanded: { type: 'boolean', def: true } },
+            'back-cover': { expanded: { type: 'boolean', def: true } },
             // Comic page: layout tree + image map; expanded is editor chrome only (no reader class).
             'comic-page': { expanded: { type: 'boolean', def: true } },
             // §6.21 Embed another document: documentId / title are references, not presentation;
@@ -3410,13 +3411,40 @@
         return null;
     }
 
+    /** Front cover is always first; back cover always last (editor position is ignored for layout). */
+    function orderBookCoverBlocks(blocks) {
+        if (!blocks || !blocks.length) {
+            return blocks || [];
+        }
+        var front = [];
+        var mid = [];
+        var back = [];
+        blocks.forEach(function (b) {
+            if (!b || !b.type) {
+                mid.push(b);
+                return;
+            }
+            if (b.type === 'front-cover') {
+                front.push(b);
+            } else if (b.type === 'back-cover') {
+                back.push(b);
+            } else {
+                mid.push(b);
+            }
+        });
+        if (!front.length && !back.length) {
+            return blocks;
+        }
+        return front.concat(mid, back);
+    }
+
     function render(mount, parsed) {
         parsed = normalizeTslParsed(parsed);
         if (!parsed) {
             return null;
         }
         var header = parsed.header;
-        var blocks = parsed.blocks;
+        var blocks = orderBookCoverBlocks(parsed.blocks);
         beginFootnoteRender(blocks, parsed.footnotes);
         ensureHeadingNumbers(blocks, header);
         var page = header.page;
@@ -4375,9 +4403,9 @@
                     bi += 1;
                     continue;
                 }
-                if (type === 'front-cover' || type === 'full-page' || type === 'comic-page') {
+                if (type === 'front-cover' || type === 'back-cover' || type === 'full-page' || type === 'comic-page') {
                     current = startPage({
-                        fullBleed: type === 'front-cover' || type === 'comic-page',
+                        fullBleed: type === 'front-cover' || type === 'back-cover' || type === 'comic-page',
                         /* A comic page is one side of the spread. Pulling it out as a solo page
                            collapses the view to 1-up until the next step. */
                         keepSpread: type === 'comic-page'
@@ -6576,7 +6604,8 @@
         }
         root.querySelectorAll('figure.tsl-block--image img, figure.studio-lean-figure img').forEach(function (img) {
             var fig = img.closest('figure');
-            if (!fig || fig.classList.contains('tsl-block--front-cover') || !img.src) {
+            if (!fig || fig.classList.contains('tsl-block--front-cover')
+                || fig.classList.contains('tsl-block--back-cover') || !img.src) {
                 return;
             }
             img.setAttribute('data-tsl-expand-image', '1');
@@ -9208,9 +9237,9 @@
             el.className = 'tsl-block tsl-block--divider';
             return el;
         }
-        if (type === 'front-cover') {
+        if (type === 'front-cover' || type === 'back-cover') {
             el = document.createElement('figure');
-            el.className = 'tsl-block tsl-block--front-cover';
+            el.className = 'tsl-block tsl-block--' + type;
             if (b.src) {
                 var coverImg = document.createElement('img');
                 coverImg.src = b.src;
@@ -10363,11 +10392,12 @@
             return '<figure' + leanRuleAttrs(block, 'studio-lean-colophon tsl-block--colophon')
                 + '><img src="' + escapeHtml(block.src) + '" alt=""></figure>';
         }
-        if (type === 'front-cover') {
+        if (type === 'front-cover' || type === 'back-cover') {
             if (!block.src) {
                 return '';
             }
-            return '<figure' + leanRuleAttrs(block, 'studio-lean-front-cover') + '><img src="' + escapeHtml(block.src) + '" alt=""></figure>';
+            var leanCls = type === 'back-cover' ? 'studio-lean-back-cover' : 'studio-lean-front-cover';
+            return '<figure' + leanRuleAttrs(block, leanCls) + '><img src="' + escapeHtml(block.src) + '" alt=""></figure>';
         }
         if (type === 'full-page') {
             // Rule classes (halign-*, valign-*) carry the presentation; data-* keep the validated
@@ -10493,7 +10523,7 @@
                 i += 1;
                 continue;
             }
-            if (type === 'front-cover' || type === 'full-page' || type === 'comic-page' || type === 'manuscript-title'
+            if (type === 'front-cover' || type === 'back-cover' || type === 'full-page' || type === 'comic-page' || type === 'manuscript-title'
                 || type === 'image-index' || type === 'paywall' || type === 'toc') {
                 var solo = leanBlockHtml(block, header, readMode);
                 if (solo) {
@@ -10788,10 +10818,10 @@
         if (type === 'todo') {
             block.checked = /checked/i.test(innerHtml);
         }
-        if (type === 'front-cover') {
+        if (type === 'front-cover' || type === 'back-cover') {
             var srcMatch = innerHtml.match(/<img[^>]+src=["']([^"']+)["']/i);
             block.src = srcMatch ? srcMatch[1] : '';
-            block.expanded = resolveBlockRules({ id: block.id, type: 'front-cover', expanded: block.expanded }).props.expanded;
+            block.expanded = resolveBlockRules({ id: block.id, type: type, expanded: block.expanded }).props.expanded;
         }
         if (type === 'colophon') {
             var coloSrc = innerHtml.match(/<img[^>]+src=["']([^"']+)["']/i);
@@ -11007,6 +11037,8 @@
                     type = 'divider';
                 } else if (!type && el.tagName === 'ASIDE') {
                     type = 'aside';
+                } else if (!type && cls.indexOf(' studio-lean-back-cover ') >= 0) {
+                    type = 'back-cover';
                 } else if (!type && cls.indexOf(' studio-lean-front-cover ') >= 0) {
                     type = 'front-cover';
                 } else if (!type && (cls.indexOf(' studio-lean-colophon ') >= 0 || cls.indexOf(' tsl-block--colophon ') >= 0)) {
