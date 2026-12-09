@@ -31,7 +31,6 @@
     var bookmarkAddBtn = document.querySelector('[data-tsl-bookmark-add]');
     var bookmarkListEl = document.querySelector('[data-tsl-bookmark-list]');
     var LAB_SEARCH_HIGHLIGHT_ID = 'tsl-lab-search';
-    var LAB_BOOKMARK_HIGHLIGHT_ID = 'tsl-lab-bookmark';
     var labHighlightStyleEl = null;
     var labSearchHits = [];
     var labSearchHitIndex = -1;
@@ -163,24 +162,18 @@
         labHighlightStyleEl = document.createElement('style');
         labHighlightStyleEl.setAttribute('data-tsl-lab-highlight-style', '');
         labHighlightStyleEl.textContent = '::highlight(' + LAB_SEARCH_HIGHLIGHT_ID + '){'
-            + 'background:color-mix(in srgb,#e6c200 55%,transparent);color:inherit;}'
-            + '::highlight(' + LAB_BOOKMARK_HIGHLIGHT_ID + '){'
-            + 'background:color-mix(in srgb,#5ab87a 42%,transparent);color:inherit;}';
+            + 'background:color-mix(in srgb,#e6c200 55%,transparent);color:inherit;}';
         document.head.appendChild(labHighlightStyleEl);
     }
 
     function clearLabDocHighlights() {
         if (labHighlightSupported()) {
             CSS.highlights.delete(LAB_SEARCH_HIGHLIGHT_ID);
-            CSS.highlights.delete(LAB_BOOKMARK_HIGHLIGHT_ID);
         }
         var root = readerContentRoot();
         if (!root) {
             return;
         }
-        root.querySelectorAll('[data-tsl-block-id].tsl-lab-bookmark-target').forEach(function (el) {
-            el.classList.remove('tsl-lab-bookmark-target');
-        });
         root.querySelectorAll('mark.tsl-lab-doc-mark').forEach(function (mark) {
             var parent = mark.parentNode;
             if (!parent) {
@@ -307,15 +300,6 @@
         } catch (e) { /* ignore */ }
     }
 
-    function highlightBookmarkInDocument(el) {
-        if (!el) {
-            return;
-        }
-        el.classList.add('tsl-lab-bookmark-target');
-        var ranges = textRangesInElement(el);
-        applyLabHighlight(LAB_BOOKMARK_HIGHLIGHT_ID, ranges);
-    }
-
     function applyDocHighlight(blockId, opts) {
         opts = opts || {};
         if (!opts.mode) {
@@ -328,8 +312,6 @@
         clearLabDocHighlights();
         if (opts.mode === 'search' && opts.query) {
             highlightSearchInDocument(el, opts.query, opts.occurrenceIndex);
-        } else if (opts.mode === 'bookmark') {
-            highlightBookmarkInDocument(el);
         }
     }
 
@@ -615,7 +597,7 @@
             var data = JSON.parse(raw);
             if (data && Array.isArray(data.items)) {
                 return data.items.filter(function (it) {
-                    return it && it.blockId;
+                    return it && (it.blockId || (it.spreadBlockIds && it.spreadBlockIds.length));
                 });
             }
         } catch (e) { /* corrupt */ }
@@ -632,54 +614,38 @@
         } catch (e) { /* private mode */ }
     }
 
-    function blockLabel(el) {
-        if (!el) {
-            return 'Bookmark';
+    function spreadBookmarkMatchesItem(item, snap) {
+        if (!item || !snap) {
+            return false;
         }
-        var t = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!t) {
-            return 'Bookmark';
+        if (item.spreadKey && snap.spreadKey) {
+            return item.spreadKey === snap.spreadKey;
         }
-        return t.length > 72 ? t.slice(0, 72) + '\u2026' : t;
+        if (snap.spreadBlockIds && snap.spreadBlockIds.indexOf(item.blockId) >= 0) {
+            return true;
+        }
+        return item.blockId && item.blockId === snap.blockId;
     }
 
-    function bookmarkAnchorBlock() {
+    function readingSpreadBookmark() {
         var root = readerContentRoot();
-        if (!root) {
+        if (!root || !TalesmithTsl.readingSpreadBookmarkSnapshot) {
             return null;
         }
-        var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
-        if (layout === 'pages') {
-            var page = root.querySelector('.tsl-page.is-active')
-                || root.querySelector('.tsl-page:not([aria-hidden="true"])');
-            if (page) {
-                var first = page.querySelector('[data-tsl-block-id]');
-                if (first) {
-                    return first;
-                }
-            }
+        return TalesmithTsl.readingSpreadBookmarkSnapshot(root);
+    }
+
+    function syncLabBookmarkDogEars() {
+        var root = mount && mount.querySelector('.tsl-root');
+        if (!root || !TalesmithTsl.syncBookmarkDogEars) {
+            return;
         }
-        var viewMid = labReadingViewportMidY();
-        var viewTop = viewMid - 400;
-        var viewBottom = viewMid + 400;
-        var best = null;
-        var bestDist = Infinity;
-        root.querySelectorAll('[data-tsl-block-id], [data-block-id]').forEach(function (el) {
-            if (el.closest('[aria-hidden="true"], .tsl-measure-page')) {
-                return;
-            }
-            var r = el.getBoundingClientRect();
-            if (r.bottom < viewTop || r.top > viewBottom) {
-                return;
-            }
-            var mid = (r.top + r.bottom) / 2;
-            var dist = Math.abs(mid - viewMid);
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = el;
-            }
-        });
-        return best;
+        var blockIds = TalesmithTsl.bookmarkDogEarBlockIdsFromItems
+            ? TalesmithTsl.bookmarkDogEarBlockIdsFromItems(loadBookmarks())
+            : loadBookmarks().map(function (item) {
+                return item.blockId;
+            });
+        TalesmithTsl.syncBookmarkDogEars(root, blockIds);
     }
 
     function rebuildBookmarkList() {
@@ -693,6 +659,7 @@
             empty.className = 'tsl-lab-bookmark-empty';
             empty.textContent = activeDocumentKey ? 'No bookmarks yet.' : 'Open a document to save bookmarks.';
             bookmarkListEl.appendChild(empty);
+            syncLabBookmarkDogEars();
             return;
         }
         items.forEach(function (item) {
@@ -712,6 +679,7 @@
             li.appendChild(rm);
             bookmarkListEl.appendChild(li);
         });
+        syncLabBookmarkDogEars();
     }
 
     function toggleBookmarkAtReadingPosition() {
@@ -719,43 +687,38 @@
             setStatus('Open a document before adding a bookmark.', true);
             return;
         }
-        var el = bookmarkAnchorBlock();
-        if (!el) {
-            setStatus('Could not find a position to bookmark.', true);
-            return;
-        }
-        var blockId = blockIdFromElement(el);
-        if (!blockId) {
-            setStatus('Could not find a position to bookmark.', true);
+        var snap = readingSpreadBookmark();
+        if (!snap || !snap.blockId) {
+            setStatus('Could not find a spread to bookmark.', true);
             return;
         }
         var items = loadBookmarks();
         var existing = null;
         var i;
         for (i = 0; i < items.length; i += 1) {
-            if (items[i].blockId === blockId) {
+            if (spreadBookmarkMatchesItem(items[i], snap)) {
                 existing = items[i];
                 break;
             }
         }
         if (existing) {
-            saveBookmarks(items.filter(function (it) { return it.blockId !== blockId; }));
+            saveBookmarks(items.filter(function (it) { return !spreadBookmarkMatchesItem(it, snap); }));
             rebuildBookmarkList();
-            clearLabDocHighlights();
             setStatus('Bookmark removed.');
             return;
         }
         var entry = {
             id: 'bm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
-            blockId: blockId,
-            label: blockLabel(el),
+            blockId: snap.blockId,
+            spreadBlockIds: snap.spreadBlockIds.slice(),
+            spreadKey: snap.spreadKey,
+            label: snap.label || 'Spread',
             createdAt: Date.now()
         };
         items.unshift(entry);
         saveBookmarks(items);
         rebuildBookmarkList();
         setStatus('Bookmark added.');
-        navigateToBlock(blockId, { mode: 'bookmark' }, { closePanel: false });
     }
 
     function wireLabKeyboardShortcuts() {
@@ -847,7 +810,7 @@
             var bid = go.getAttribute('data-tsl-bookmark-id');
             var item = loadBookmarks().filter(function (it) { return it.id === bid; })[0];
             if (item && item.blockId) {
-                navigateToBlock(item.blockId, { mode: 'bookmark' });
+                navigateToBlock(item.blockId);
             }
         });
     }
@@ -1021,7 +984,7 @@
                     }
                     return;
                 }
-                root._tslPagerGoToIndex(targetIdx);
+                root._tslPagerGoToIndex(targetIdx, { animate: false });
                 updateFabReadProgress(readProgressFromPager(root));
                 finishRestore();
             }
@@ -1130,6 +1093,7 @@
                 persistReadingProgress();
                 showLabFabTransient();
                 scheduleLabContentsSync();
+                syncLabBookmarkDogEars();
             });
             scheduleLabContentsSync();
             return;
@@ -1192,8 +1156,10 @@
             return [];
         }
         var out = [];
-        root.querySelectorAll('h1, h2, h3').forEach(function (h) {
-            if (!(h.textContent || '').trim()) {
+        root.querySelectorAll('[data-tsl-block-type="front-cover"], [data-tsl-block-type="back-cover"], h1, h2, h3').forEach(function (h) {
+            var blockType = h.getAttribute('data-tsl-block-type') || '';
+            var isCover = blockType === 'front-cover' || blockType === 'back-cover';
+            if (!isCover && !(h.textContent || '').trim()) {
                 return;
             }
             if (h.closest('.studio-lean-toc, .tsl-toc, [data-tsl-block-type="toc"]')) {
@@ -1421,8 +1387,18 @@
                     scheduleLabContentsSync();
                 });
             }
+            syncLabBookmarkDogEars();
         });
     });
+
+    if (mount) {
+        mount.addEventListener('tsl:pager-replaced', function () {
+            syncLabBookmarkDogEars();
+        });
+        mount.addEventListener('tsl:bookmark-markers-refresh', function () {
+            syncLabBookmarkDogEars();
+        });
+    }
 
     function setStatus(msg, isError) {
         if (!status) {
@@ -1602,7 +1578,7 @@
         syncSampleSelect(url);
         setStatus('');
         setLabBusy(true);
-        fetch(url).then(function (res) {
+        fetch(url, { cache: 'no-cache' }).then(function (res) {
             if (!res.ok) {
                 throw new Error('Could not load ' + url);
             }

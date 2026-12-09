@@ -772,13 +772,6 @@ html[data-tsl-reader-theme="dark"] .tsl-lab-fab-backdrop {
     color: inherit;
 }
 
-.tsl-root [data-tsl-block-id].tsl-lab-bookmark-target,
-.studio-lean-tsl [data-tsl-block-id].tsl-lab-bookmark-target {
-    border-radius: 3px;
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--lab-read-progress, #2f8f52) 55%, transparent);
-    background: color-mix(in srgb, var(--lab-read-progress, #2f8f52) 12%, transparent);
-}
-
 /* —— Toolbar controls (panel + legacy) —— */
 
 .tsl-lab-bar {

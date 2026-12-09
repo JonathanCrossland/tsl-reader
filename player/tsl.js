@@ -319,6 +319,13 @@
         return values;
     }
 
+    /** Title · Author for a cover spine until a spine block exists. */
+    function coverSpineText(values) {
+        values = values || {};
+        var author = String(values.author || values.authoralias || '').trim();
+        return [String(values.title || '').trim(), author].filter(Boolean).join('  ·  ');
+    }
+
     function formatPublishedDate(iso) {
         if (!iso) {
             return '';
@@ -2321,7 +2328,19 @@
     }
 
     function attachPagePager(root, pagesEl) {
-        var state = { index: 0, activePage: null, lastView: '', scaleRaf: 0, stageW: -1, stageH: -1, scaling: false };
+        var state = {
+            index: 0,
+            activePage: null,
+            lastView: '',
+            scaleRaf: 0,
+            stageW: -1,
+            stageH: -1,
+            scaling: false,
+            coverFlipping: false,
+            coverFlipAnimRef: null,
+            coverFlipTimer: 0,
+            coverFlipSwapTimer: 0
+        };
 
         var wrap = document.createElement('div');
         wrap.className = 'tsl-pager-wrap';
@@ -2355,11 +2374,26 @@
         wrap.appendChild(status);
 
         root.insertBefore(wrap, pagesEl);
+        var coverRotateBtn = document.createElement('button');
+        coverRotateBtn.type = 'button';
+        coverRotateBtn.className = 'tsl-cover-rotate';
+        coverRotateBtn.setAttribute('aria-label', 'Rotate to back cover');
+        coverRotateBtn.hidden = true;
+        coverRotateBtn.innerHTML = '<span class="tsl-cover-rotate-glyph" aria-hidden="true">'
+            + '<svg viewBox="0 0 24 24" width="22" height="22" focusable="false">'
+            + '<path fill="currentColor" d="M7.34 6.41 5.93 5 4.49 6.41 5.9 7.83zm-.99 8.5h2.49c.41 0 .75-.34.75-.75s-.34-.75-.75-.75H6.35v-1.26c0-.41-.34-.75-.75-.75s-.75.34-.75.75V14.6c0 .81.66 1.47 1.47 1.47h1.51c.41 0 .75-.34.75-.75s-.34-.75-.75-.75h-.99v-.01zM12 5.5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10.5c-2.48 0-4.5-2.02-4.5-4.5S9.52 7 12 7s4.5 2.02 4.5 4.5-2.02 4.5-4.5 4.5zM12 4v2.5c3.31 0 6 2.69 6 6h2.5c0-4.69-3.81-8.5-8.5-8.5V4z"/>'
+            + '</svg></span>';
+
         viewport.appendChild(pagesEl);
         viewport.appendChild(prevBtn);
         viewport.appendChild(nextBtn);
+        viewport.appendChild(coverRotateBtn);
 
         var bookFx = createBookPageFx(root, viewport);
+
+        var COVER_TILT_FRONT_DEG = -28;
+        var COVER_TILT_BACK_DEG = -24;
+        var COVER_FLIP_MS = 1150;
 
         function visiblePages() {
             return Array.prototype.filter.call(
@@ -2379,6 +2413,143 @@
             Array.prototype.forEach.call(pagesEl.querySelectorAll('.is-active'), function (el) {
                 el.classList.remove('is-active');
             });
+            if (!state.coverFlipping) {
+                root.removeAttribute('data-tsl-cover-active');
+            }
+        }
+
+        function coverPagesBothPresent() {
+            return pagesEl.querySelector('[data-tsl-cover="front"]')
+                && pagesEl.querySelector('[data-tsl-cover="back"]');
+        }
+
+        function coverStepIndex(which) {
+            var steps = spreadSteps();
+            var i;
+            for (i = 0; i < steps.length; i += 1) {
+                if (steps[i].getAttribute('data-tsl-cover') === which) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        function coverPoseTransform(degY) {
+            return 'scale(0.94) rotateX(5deg) rotateY(' + degY + 'deg)';
+        }
+
+        function syncCoverRotateBtn() {
+            var show = root.hasAttribute('data-tsl-book-style')
+                && root.hasAttribute('data-tsl-cover-active')
+                && coverPagesBothPresent()
+                && !tslCompactPagerHost()
+                && !root.hasAttribute('data-tsl-print-all');
+            coverRotateBtn.hidden = !show;
+            coverRotateBtn.disabled = !!state.coverFlipping;
+            if (!show) {
+                return;
+            }
+            if (root.getAttribute('data-tsl-cover-active') === 'front') {
+                coverRotateBtn.setAttribute('aria-label', 'Rotate to back cover');
+            } else {
+                coverRotateBtn.setAttribute('aria-label', 'Rotate to front cover');
+            }
+        }
+
+        function finishCoverFlip() {
+            if (!state.coverFlipping) {
+                return;
+            }
+            state.coverFlipping = false;
+            window.clearTimeout(state.coverFlipTimer);
+            state.coverFlipTimer = 0;
+            var anim = state.coverFlipAnimRef;
+            state.coverFlipAnimRef = null;
+            pagesEl.style.transform = '';
+            root.removeAttribute('data-tsl-cover-flipping');
+            if (anim) {
+                try {
+                    anim.cancel();
+                } catch (ignoreCancel) {
+                }
+            }
+            syncCoverRotateBtn();
+        }
+
+        /** One turn, one direction: edge-on, swap cover, settle. No return trip. */
+        function flipBetweenCovers() {
+            var active = root.getAttribute('data-tsl-cover-active');
+            if (!active || state.coverFlipping || !coverPagesBothPresent()) {
+                return false;
+            }
+            var toSide = active === 'front' ? 'back' : 'front';
+            var toIdx = coverStepIndex(toSide);
+            if (toIdx < 0) {
+                return false;
+            }
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                bookFx.finish();
+                return goToIndex(toIdx, { animate: false });
+            }
+            var fromY = active === 'front' ? COVER_TILT_FRONT_DEG : COVER_TILT_BACK_DEG;
+            var toY = toSide === 'front' ? COVER_TILT_FRONT_DEG : COVER_TILT_BACK_DEG;
+            var edgeOut = fromY > 0 ? 90 : -90;
+            var edgeIn = -edgeOut;
+            var half = Math.round(COVER_FLIP_MS / 2);
+            var swapped = false;
+            state.coverFlipping = true;
+            bookFx.finish();
+            root.setAttribute('data-tsl-cover-flipping', '1');
+            syncCoverRotateBtn();
+            function swapCoverStep() {
+                if (swapped) {
+                    return;
+                }
+                swapped = true;
+                goToIndex(toIdx, { animate: false, coverFlip: true });
+                pagesEl.style.transform = coverPoseTransform(edgeIn);
+            }
+            function settle() {
+                if (!state.coverFlipping || swapped) {
+                    return;
+                }
+                window.clearTimeout(state.coverFlipTimer);
+                first.oncancel = null;
+                try {
+                    first.cancel();
+                } catch (ignoreFirst) {
+                }
+                swapCoverStep();
+                var second = pagesEl.animate([
+                    { transform: coverPoseTransform(edgeIn) },
+                    { transform: coverPoseTransform(toY) }
+                ], {
+                    duration: half,
+                    easing: 'cubic-bezier(0.22, 0.06, 0.3, 1)',
+                    fill: 'forwards'
+                });
+                state.coverFlipAnimRef = second;
+                second.onfinish = finishCoverFlip;
+                second.oncancel = finishCoverFlip;
+                state.coverFlipTimer = window.setTimeout(finishCoverFlip, half + 80);
+            }
+            var first = pagesEl.animate([
+                { transform: coverPoseTransform(fromY) },
+                { transform: coverPoseTransform(edgeOut) }
+            ], {
+                duration: half,
+                easing: 'cubic-bezier(0.55, 0.06, 0.68, 1)',
+                fill: 'forwards'
+            });
+            state.coverFlipAnimRef = first;
+            first.onfinish = settle;
+            first.oncancel = finishCoverFlip;
+            state.coverFlipTimer = window.setTimeout(function () {
+                if (!swapped) {
+                    settle();
+                }
+            }, half + 80);
+            return true;
         }
 
         function fitContainerEl() {
@@ -2814,7 +2985,11 @@
             clearActive();
             var current = steps[state.index];
             current.classList.add('is-active');
+            if (current.hasAttribute('data-tsl-cover') && !root.hasAttribute('data-tsl-paginating')) {
+                root.setAttribute('data-tsl-cover-active', current.getAttribute('data-tsl-cover'));
+            }
             rememberActiveFromStep(current);
+            syncCoverRotateBtn();
 
             prevBtn.disabled = state.index <= 0;
             nextBtn.disabled = state.index >= steps.length - 1;
@@ -3051,6 +3226,7 @@
                 return;
             }
             var fit = getPageFit();
+            var wasCompact = root.getAttribute('data-tsl-compact-pager') === '1';
             var compact = tslCompactPagerHost();
             if (compact) {
                 root.setAttribute('data-tsl-compact-pager', '1');
@@ -3058,6 +3234,9 @@
                 root.removeAttribute('data-tsl-compact-pager');
                 root.removeAttribute('data-tsl-pager-flow');
                 root.removeAttribute('data-tsl-pager-anim');
+            }
+            if (wasCompact !== compact) {
+                root.dispatchEvent(new CustomEvent('tsl:bookmark-markers-refresh', { bubbles: true }));
             }
             syncCompactPagerChrome();
             root.setAttribute('data-tsl-page-fit', fit);
@@ -3145,6 +3324,7 @@
         }
 
         function goToIndex(idx, opts) {
+            opts = opts || {};
             var view = root.getAttribute('data-tsl-page-view') || 'single';
             var steps = stepsForView(view);
             if (!steps.length) {
@@ -3152,11 +3332,13 @@
             }
             var i = Math.max(0, Math.min(steps.length - 1, idx));
             if (i === state.index) {
-                refresh();
+                if (!opts.coverFlip) {
+                    refresh();
+                }
                 return true;
             }
             var playBookFx = null;
-            if (opts && opts.animate) {
+            if (opts.animate && !opts.coverFlip) {
                 playBookFx = bookFx.prepare(steps[state.index], i > state.index ? 1 : -1);
             } else {
                 bookFx.finish();
@@ -3351,7 +3533,14 @@
             }
         });
 
+        coverRotateBtn.addEventListener('click', function () {
+            flipBetweenCovers();
+        });
+
         function preparePagerForPrint() {
+            if (state.coverFlipping) {
+                finishCoverFlip();
+            }
             bookFx.finish();
             if (state.scaleRaf) {
                 cancelAnimationFrame(state.scaleRaf);
@@ -3604,6 +3793,7 @@
                 pageNo: displayPageNo(header, physical),
                 fullBleed: !!(opts && opts.fullBleed),
                 keepSpread: !!(opts && opts.keepSpread),
+                cover: (opts && opts.cover) || '',
                 endBlockIndex: typeof bi === 'number' ? Math.max(0, bi) : 0,
                 body: document.createElement('div')
             };
@@ -4408,7 +4598,8 @@
                         fullBleed: type === 'front-cover' || type === 'back-cover' || type === 'comic-page',
                         /* A comic page is one side of the spread. Pulling it out as a solo page
                            collapses the view to 1-up until the next step. */
-                        keepSpread: type === 'comic-page'
+                        keepSpread: type === 'comic-page',
+                        cover: type === 'front-cover' ? 'front' : (type === 'back-cover' ? 'back' : '')
                     });
                     var bleedRow = document.createElement('div');
                     bleedRow.className = 'tsl-row tsl-row--full';
@@ -4496,6 +4687,10 @@
                 if (pg.blank) {
                     section.setAttribute('data-tsl-blank', '1');
                 }
+                if (pg.cover) {
+                    section.setAttribute('data-tsl-cover', pg.cover);
+                    section.setAttribute('data-tsl-spine-text', coverSpineText(values));
+                }
                 var ctx = {
                     pageNo: pg.pageNo,
                     pageCount: pageCount,
@@ -4512,6 +4707,12 @@
                 }
                 if (pg.footer && !pg.fullBleed) {
                     section.appendChild(renderRegion(pg.footer, 'footer', page.footerRule, ctx, readMode));
+                }
+                if (pg.cover) {
+                    var coverStack = document.createElement('span');
+                    coverStack.setAttribute('data-tsl-cover-stack', pg.cover);
+                    coverStack.setAttribute('aria-hidden', 'true');
+                    section.appendChild(coverStack);
                 }
                 if (pg.fullBleed && !pg.keepSpread) {
                     spreadEl = null;
@@ -4570,7 +4771,7 @@
             targetRoot.removeAttribute('data-tsl-paginating');
             bindPagedRoot(targetRoot, composePagesEl(pages, pages.length));
             if (stepIndex > 0 && typeof targetRoot._tslPagerGoToIndex === 'function') {
-                targetRoot._tslPagerGoToIndex(stepIndex);
+                targetRoot._tslPagerGoToIndex(stepIndex, { animate: false });
             }
             notifyTslRender(mount, 'complete', targetRoot);
             if (window.location.hash) {
@@ -4608,6 +4809,7 @@
                 pageNo: pg.pageNo,
                 fullBleed: pg.fullBleed,
                 keepSpread: pg.keepSpread,
+                cover: pg.cover,
                 endBlockIndex: pg.endBlockIndex,
                 header: pg.header,
                 footer: pg.footer,
@@ -6310,6 +6512,280 @@
             return null;
         }
         return el;
+    }
+
+    function tslBlockIdFromElement(el) {
+        if (!el || !el.getAttribute) {
+            return '';
+        }
+        return String(
+            el.getAttribute('data-tsl-block-id') || el.getAttribute('data-block-id') || ''
+        ).trim();
+    }
+
+    /** First content block at the top of a printed page (stable across repagination). */
+    function firstBookmarkBlockInPage(page) {
+        if (!page) {
+            return null;
+        }
+        var body = page.querySelector('.tsl-body') || page;
+        var blocks = body.querySelectorAll('[data-tsl-block-id], [data-block-id]');
+        var i;
+        for (i = 0; i < blocks.length; i += 1) {
+            var el = blocks[i];
+            if (el.closest('[aria-hidden="true"], .tsl-measure-page')) {
+                continue;
+            }
+            return el;
+        }
+        return null;
+    }
+
+    function spreadBookmarkKey(blockIds) {
+        if (!Array.isArray(blockIds) || !blockIds.length) {
+            return '';
+        }
+        var uniq = [];
+        var seen = {};
+        var i;
+        for (i = 0; i < blockIds.length; i += 1) {
+            var id = String(blockIds[i] || '').trim();
+            if (!id || seen[id]) {
+                continue;
+            }
+            seen[id] = 1;
+            uniq.push(id);
+        }
+        uniq.sort();
+        return uniq.join('\u0000');
+    }
+
+    function formatSpreadBookmarkLabel(pageNos) {
+        if (!pageNos || !pageNos.length) {
+            return 'Spread';
+        }
+        if (pageNos.length === 1) {
+            return 'Page ' + pageNos[0];
+        }
+        return 'Pages ' + pageNos[0] + '\u2013' + pageNos[pageNos.length - 1];
+    }
+
+    function firstBookmarkBlockNearViewportTop(root) {
+        if (!root) {
+            return null;
+        }
+        var host = root.closest('[data-tsl-mount], [data-reader-article], .document-tsl') || root;
+        var rect = host.getBoundingClientRect ? host.getBoundingClientRect() : null;
+        var top = rect ? rect.top + 32 : 80;
+        var bottom = rect ? rect.bottom : window.innerHeight;
+        var best = null;
+        var bestTop = Infinity;
+        root.querySelectorAll('[data-tsl-block-id], [data-block-id]').forEach(function (el) {
+            if (el.closest('[aria-hidden="true"], .tsl-measure-page')) {
+                return;
+            }
+            var r = el.getBoundingClientRect();
+            if (r.bottom < top || r.top > bottom) {
+                return;
+            }
+            if (r.top < bestTop) {
+                bestTop = r.top;
+                best = el;
+            }
+        });
+        return best;
+    }
+
+    /** Bookmark anchor = top block on each page of the active spread (not caret/heading focus). */
+    function readingSpreadBookmarkSnapshot(root) {
+        if (!root) {
+            return null;
+        }
+        var spreadBlockIds = [];
+        var pageNos = [];
+        var pages = readingRulerPagesInView(root);
+        var pi;
+        for (pi = 0; pi < pages.length; pi += 1) {
+            if (pages[pi].getAttribute('data-tsl-blank')) {
+                continue;
+            }
+            var blk = firstBookmarkBlockInPage(pages[pi]);
+            var bid = tslBlockIdFromElement(blk);
+            if (bid) {
+                spreadBlockIds.push(bid);
+            }
+            var pno = pages[pi].getAttribute('data-tsl-page-no');
+            if (pno) {
+                pageNos.push(pno);
+            }
+        }
+        if (!spreadBlockIds.length) {
+            var scrollBlk = firstBookmarkBlockNearViewportTop(root);
+            var scrollId = tslBlockIdFromElement(scrollBlk);
+            if (scrollId) {
+                spreadBlockIds.push(scrollId);
+            }
+        }
+        if (!spreadBlockIds.length) {
+            return null;
+        }
+        return {
+            blockId: spreadBlockIds[0],
+            spreadBlockIds: spreadBlockIds,
+            spreadKey: spreadBookmarkKey(spreadBlockIds),
+            label: formatSpreadBookmarkLabel(pageNos)
+        };
+    }
+
+    function bookmarkDogEarBlockIdsFromItems(items) {
+        var out = [];
+        var seen = {};
+        if (!Array.isArray(items)) {
+            return out;
+        }
+        var i;
+        for (i = 0; i < items.length; i += 1) {
+            var item = items[i];
+            var ids = item && item.spreadBlockIds && item.spreadBlockIds.length
+                ? item.spreadBlockIds
+                : (item && item.blockId ? [item.blockId] : []);
+            var j;
+            for (j = 0; j < ids.length; j += 1) {
+                var id = String(ids[j] || '').trim();
+                if (id && !seen[id]) {
+                    seen[id] = 1;
+                    out.push(id);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** SVG page curl (top-right), scaled down from the lab dog-ear reference. */
+    function bookmarkDogEarInnerHtml(uid) {
+        var u = String(uid || 'bm').replace(/[^a-zA-Z0-9_-]/g, '');
+        return '<span data-tsl-bookmark-dogear-under aria-hidden="true"></span>'
+            + '<svg class="tsl-bookmark-dogear-svg" viewBox="330 0 190 160" preserveAspectRatio="xMaxYMin meet" aria-hidden="true" focusable="false">'
+            + '<defs>'
+            + '<clipPath id="' + u + '-page"><path d="M 330 0 H 520 V 160 H 330 Z"/></clipPath>'
+            + '<clipPath id="' + u + '-flap"><path d="M 388 0 Q 470 46 520 132'
+            + ' C 492 128 446 146 396 124 C 368 96 376 34 388 0 Z"/></clipPath>'
+            + '<linearGradient id="' + u + '-flapg" gradientUnits="userSpaceOnUse" x1="462" y1="56" x2="392" y2="126">'
+            + '<stop offset="0" stop-color="var(--tsl-dogear-flap-0)"/>'
+            + '<stop offset="0.16" stop-color="var(--tsl-dogear-flap-1)"/>'
+            + '<stop offset="0.55" stop-color="var(--tsl-dogear-flap-2)"/>'
+            + '<stop offset="0.8" stop-color="var(--tsl-dogear-flap-3)"/>'
+            + '<stop offset="1" stop-color="var(--tsl-dogear-flap-4)"/>'
+            + '</linearGradient>'
+            + '<filter id="' + u + '-bb" x="-60%" y="-60%" width="220%" height="220%">'
+            + '<feGaussianBlur stdDeviation="5"/></filter>'
+            + '<filter id="' + u + '-bm" x="-60%" y="-60%" width="220%" height="220%">'
+            + '<feGaussianBlur stdDeviation="2.5"/></filter>'
+            + '</defs>'
+            + '<rect class="tsl-bookmark-dogear-paper" x="330" y="0" width="190" height="160"/>'
+            + '<path class="tsl-bookmark-dogear-notch" d="M 388 0 Q 470 46 520 132 L 520 0 Z"/>'
+            + '<g clip-path="url(#' + u + '-page)"><path class="tsl-bookmark-dogear-shadow" d="M 388 0 Q 470 46 520 132'
+            + ' C 492 128 446 146 396 124 C 368 96 376 34 388 0 Z"'
+            + ' filter="url(#' + u + '-bb)" transform="translate(5, 8)"/></g>'
+            + '<path d="M 388 0 Q 470 46 520 132 C 492 128 446 146 396 124 C 368 96 376 34 388 0 Z"'
+            + ' fill="url(#' + u + '-flapg)"/>'
+            + '<g clip-path="url(#' + u + '-flap)"><path class="tsl-bookmark-dogear-crease" d="M 388 0 Q 470 46 520 132" fill="none"'
+            + ' stroke-width="8" filter="url(#' + u + '-bm)"/></g>'
+            + '<g clip-path="url(#' + u + '-flap)"><ellipse cx="452" cy="118" rx="48" ry="18"'
+            + ' fill="rgba(255,255,255,.45)" filter="url(#' + u + '-bm)"/></g>'
+            + '<path d="M 388 0 Q 470 46 520 132 C 492 128 446 146 396 124 C 368 96 376 34 388 0 Z"'
+            + ' fill="none" stroke="rgba(255,253,245,.82)" stroke-width="0.9"/>'
+            + '</svg>';
+    }
+
+    function bookmarkMarkerUsesIcon(root) {
+        if (!root) {
+            return true;
+        }
+        if (root.getAttribute('data-tsl-layout') === 'scroll') {
+            return true;
+        }
+        if (root.getAttribute('data-tsl-compact-pager') === '1') {
+            return true;
+        }
+        return false;
+    }
+
+    function bookmarkMarkIconInnerHtml() {
+        return '<svg class="tsl-bookmark-mark-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"'
+            + ' aria-hidden="true" focusable="false">'
+            + '<path fill="currentColor" d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/>'
+            + '</svg>';
+    }
+
+    /** Page curl (desktop pages) or bookmark icon (scroll / compact). Screen only. */
+    function syncBookmarkDogEars(root, blockIds) {
+        if (!root) {
+            return;
+        }
+        Array.prototype.forEach.call(
+            root.querySelectorAll('[data-tsl-bookmark-dogear], [data-tsl-bookmark-mark]'),
+            function (ear) {
+                if (ear.parentNode) {
+                    ear.parentNode.removeChild(ear);
+                }
+            }
+        );
+        Array.prototype.forEach.call(root.querySelectorAll('.tsl-page[data-tsl-bookmark]'), function (page) {
+            page.removeAttribute('data-tsl-bookmark');
+        });
+        if (!Array.isArray(blockIds) || !blockIds.length) {
+            return;
+        }
+        var pagesDone = [];
+        var i;
+        for (i = 0; i < blockIds.length; i += 1) {
+            var id = String(blockIds[i] || '').trim();
+            if (!id) {
+                continue;
+            }
+            var esc = id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+            var block = root.querySelector('[data-tsl-block-id="' + esc + '"]')
+                || root.querySelector('[data-block-id="' + esc + '"]');
+            if (!block) {
+                continue;
+            }
+            var page = block.closest('.tsl-page');
+            if (!page || page.hasAttribute('aria-hidden')) {
+                continue;
+            }
+            var pi;
+            var seen = false;
+            for (pi = 0; pi < pagesDone.length; pi += 1) {
+                if (pagesDone[pi] === page) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen) {
+                continue;
+            }
+            pagesDone.push(page);
+            page.setAttribute('data-tsl-bookmark', '1');
+            if (bookmarkMarkerUsesIcon(root)) {
+                var mark = document.createElement('span');
+                mark.setAttribute('data-tsl-bookmark-mark', '');
+                mark.setAttribute('aria-hidden', 'true');
+                mark.innerHTML = bookmarkMarkIconInnerHtml();
+                page.insertBefore(mark, page.firstChild);
+            } else {
+                var dogear = document.createElement('span');
+                dogear.setAttribute('data-tsl-bookmark-dogear', '');
+                dogear.setAttribute(
+                    'data-tsl-bookmark-dogear-side',
+                    page.getAttribute('data-tsl-side') === 'left' ? 'left' : 'right'
+                );
+                dogear.setAttribute('aria-hidden', 'true');
+                var earId = 'bm' + (page.getAttribute('data-tsl-page-no') || String(pagesDone.length));
+                dogear.innerHTML = bookmarkDogEarInnerHtml(earId);
+                page.appendChild(dogear);
+            }
+        }
     }
 
     function findInDocumentAnchorTarget(hash, root) {
@@ -8611,19 +9087,38 @@
         });
     }
 
+    /** Reader contents outline: Cover / headings / Back Cover when cover blocks exist. */
     function collectDocumentOutline(blocks, opts) {
         opts = opts || {};
         var tocBlock = opts.tocBlock || null;
-        if (!tocBlock && Array.isArray(blocks)) {
+        var frontCover = null;
+        var backCover = null;
+        if (Array.isArray(blocks)) {
             var i;
             for (i = 0; i < blocks.length; i += 1) {
-                if (blocks[i] && blocks[i].type === 'toc') {
-                    tocBlock = blocks[i];
-                    break;
+                var b = blocks[i];
+                if (!b) {
+                    continue;
+                }
+                if (!tocBlock && b.type === 'toc') {
+                    tocBlock = b;
+                }
+                if (!frontCover && b.type === 'front-cover' && b.id) {
+                    frontCover = b;
+                }
+                if (b.type === 'back-cover' && b.id) {
+                    backCover = b;
                 }
             }
         }
-        return collectTocEntries(blocks, tocBlock);
+        var entries = collectTocEntries(blocks, tocBlock);
+        if (frontCover) {
+            entries.unshift({ id: frontCover.id, level: 1, type: 'front-cover', text: 'Cover' });
+        }
+        if (backCover) {
+            entries.push({ id: backCover.id, level: 1, type: 'back-cover', text: 'Back Cover' });
+        }
+        return entries;
     }
 
     function renderTocNav(block, blocks, pageByBlockId) {
@@ -9246,6 +9741,7 @@
                 coverImg.alt = '';
                 el.appendChild(coverImg);
             }
+            stampBlockMeta(el, b);
             return el;
         }
         if (type === 'full-page') {
@@ -11519,6 +12015,10 @@
         navigateToInDocumentAnchor: navigateToInDocumentAnchor,
         navigateTslDocumentHash: navigateTslDocumentHash,
         scrollTslElementIntoView: scrollTslElementIntoView,
+        syncBookmarkDogEars: syncBookmarkDogEars,
+        readingSpreadBookmarkSnapshot: readingSpreadBookmarkSnapshot,
+        bookmarkDogEarBlockIdsFromItems: bookmarkDogEarBlockIdsFromItems,
+        activePagerPageElements: readingRulerPagesInView,
         bindInDocumentAnchorClicks: bindInDocumentAnchorClicks,
         bindFootnoteClicks: bindFootnoteClicks,
         bindTslExpandOverlays: bindTslExpandOverlays,
