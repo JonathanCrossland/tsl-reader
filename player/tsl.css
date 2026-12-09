@@ -664,7 +664,8 @@
 .tsl-pager-arrow {
     position: absolute;
     top: 50%;
-    z-index: 10;
+    z-index: 30;
+    pointer-events: auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2833,6 +2834,22 @@ pre[data-tsl-expand-code]:focus-visible {
 
 .rd-article--tsl[data-tsl-layout="pages"] .tsl-pager-wrap {
     margin: 0 auto;
+}
+
+/* Reader chrome: arrows sit on .tsl-pager (not the overflow:hidden viewport) with side gutter. */
+@media (min-width: 900px) {
+    .rd-article--tsl[data-tsl-layout="pages"] .tsl-root:not([data-tsl-compact-pager="1"]) .tsl-pager-viewport {
+        padding-inline: 2.75rem;
+        box-sizing: border-box;
+    }
+
+    .rd-article--tsl[data-tsl-layout="pages"] .tsl-pager {
+        overflow: visible;
+    }
+
+    .rd-article--tsl[data-tsl-layout="pages"] .tsl-pager-arrow {
+        z-index: 30;
+    }
 }
 
 .rd-article--tsl[data-tsl-layout="pages"] .document-tsl {

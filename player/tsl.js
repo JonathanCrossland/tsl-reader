@@ -2370,6 +2370,8 @@
         status.setAttribute('aria-live', 'polite');
 
         pager.appendChild(viewport);
+        pager.appendChild(prevBtn);
+        pager.appendChild(nextBtn);
         wrap.appendChild(pager);
         wrap.appendChild(status);
 
@@ -2385,8 +2387,6 @@
             + '</svg></span>';
 
         viewport.appendChild(pagesEl);
-        viewport.appendChild(prevBtn);
-        viewport.appendChild(nextBtn);
         viewport.appendChild(coverRotateBtn);
 
         var bookFx = createBookPageFx(root, viewport);
