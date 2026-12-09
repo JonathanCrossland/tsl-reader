@@ -2394,6 +2394,11 @@
                     return budget.w;
                 }
             }
+            /* The viewport is the box that clips. Measuring the mount ignores the root's
+               side padding, so a centred spread is judged to fit and then cut off on the right. */
+            if (viewport && viewport.clientWidth > 0) {
+                return viewport.clientWidth;
+            }
             var box = fitContainerEl();
             if (box) {
                 var boxRect = box.getBoundingClientRect();
@@ -2998,43 +3003,16 @@
                 return;
             }
 
-            if (step.classList.contains('tsl-spread')) {
-                step.style.width = contentW + 'px';
-                step.style.height = pageH + 'px';
-                step.style.transform = 'scale(' + scale + ')';
-                step.style.transformOrigin = 'top center';
-                step.style.marginLeft = 'auto';
-                step.style.marginRight = 'auto';
-                step.style.marginBottom = (scaledH - pageH) + 'px';
-                root.style.setProperty('--tsl-viewport-scale', String(scale));
-                if (opts.lockHeight) {
-                    viewport.style.overflowX = 'hidden';
-                    viewport.style.overflowY = 'hidden';
-                    viewport.style.alignItems = 'center';
-                    viewport.style.justifyContent = 'center';
-                    viewport.style.flex = '1 1 0';
-                    viewport.style.minHeight = '0';
-                    viewport.style.maxHeight = '100%';
-                    viewport.style.height = '';
-                } else {
-                    var availSpread = pagerStageSize();
-                    viewport.style.overflowX = 'auto';
-                    viewport.style.overflowY = 'auto';
-                    viewport.style.alignItems = 'flex-start';
-                    viewport.style.justifyContent = 'center';
-                    viewport.style.height = '';
-                    viewport.style.maxHeight = '';
-                    viewport.style.minHeight = Math.ceil(Math.min(scaledH, availSpread.h)) + 'px';
-                }
-                return;
-            }
-
+            /* Scale from the top-left and shift with a real margin. A centre origin on a
+               spread wider than the viewport leaves a gap on the left and clips the right page. */
+            var viewW = viewport.clientWidth || scaledW;
+            var shift = Math.max(0, Math.round((viewW - scaledW) / 2));
             step.style.width = contentW + 'px';
             step.style.height = pageH + 'px';
             step.style.transform = 'scale(' + scale + ')';
-            step.style.transformOrigin = 'top center';
-            step.style.marginLeft = 'auto';
-            step.style.marginRight = 'auto';
+            step.style.transformOrigin = 'top left';
+            step.style.marginLeft = shift + 'px';
+            step.style.marginRight = '0';
             step.style.marginBottom = (scaledH - pageH) + 'px';
             root.style.setProperty('--tsl-viewport-scale', String(scale));
             if (opts.lockHeight) {
@@ -3047,15 +3025,16 @@
                 viewport.style.maxHeight = '100%';
                 viewport.style.height = '';
             } else {
-                var avail = pagerStageSize();
+                var availSpread = pagerStageSize();
                 viewport.style.overflowX = 'auto';
                 viewport.style.overflowY = 'auto';
                 viewport.style.alignItems = 'flex-start';
                 viewport.style.justifyContent = 'center';
                 viewport.style.height = '';
                 viewport.style.maxHeight = '';
-                viewport.style.minHeight = Math.ceil(Math.min(scaledH, avail.h)) + 'px';
+                viewport.style.minHeight = Math.ceil(Math.min(scaledH, availSpread.h)) + 'px';
             }
+            return;
         }
 
         function applyViewportScale() {
@@ -3233,7 +3212,7 @@
             return -1;
         }
 
-        function goToElement(el) {
+        function goToElement(el, opts) {
             if (!el) {
                 return false;
             }
@@ -3248,7 +3227,7 @@
             if (i < 0) {
                 return false;
             }
-            return goToIndex(i);
+            return goToIndex(i, opts);
         }
 
         prevBtn.addEventListener('click', function () { go(-1); });
@@ -3596,6 +3575,7 @@
                 physical: physical,
                 pageNo: displayPageNo(header, physical),
                 fullBleed: !!(opts && opts.fullBleed),
+                keepSpread: !!(opts && opts.keepSpread),
                 endBlockIndex: typeof bi === 'number' ? Math.max(0, bi) : 0,
                 body: document.createElement('div')
             };
@@ -4396,7 +4376,12 @@
                     continue;
                 }
                 if (type === 'front-cover' || type === 'full-page' || type === 'comic-page') {
-                    current = startPage({ fullBleed: type === 'front-cover' || type === 'comic-page' });
+                    current = startPage({
+                        fullBleed: type === 'front-cover' || type === 'comic-page',
+                        /* A comic page is one side of the spread. Pulling it out as a solo page
+                           collapses the view to 1-up until the next step. */
+                        keepSpread: type === 'comic-page'
+                    });
                     var bleedRow = document.createElement('div');
                     bleedRow.className = 'tsl-row tsl-row--full';
                     var bleedCol = document.createElement('div');
@@ -4500,7 +4485,7 @@
                 if (pg.footer && !pg.fullBleed) {
                     section.appendChild(renderRegion(pg.footer, 'footer', page.footerRule, ctx, readMode));
                 }
-                if (pg.fullBleed) {
+                if (pg.fullBleed && !pg.keepSpread) {
                     spreadEl = null;
                     section.classList.add('tsl-page-solo');
                     pagesEl.appendChild(section);
@@ -4594,6 +4579,7 @@
                 physical: pg.physical,
                 pageNo: pg.pageNo,
                 fullBleed: pg.fullBleed,
+                keepSpread: pg.keepSpread,
                 endBlockIndex: pg.endBlockIndex,
                 header: pg.header,
                 footer: pg.footer,
@@ -6473,10 +6459,12 @@
         return getTslLayout();
     }
 
-    function navigateToInDocumentAnchor(target, root) {
+    function navigateToInDocumentAnchor(target, root, opts) {
         if (!target) {
             return false;
         }
+        opts = opts || {};
+        var animate = opts.animate !== false;
         var navRoot = resolveTslPagerRoot(root, target);
         if (!navRoot) {
             navRoot = target.closest('.tsl-root, .studio-lean-tsl, .document-tsl') || target;
@@ -6485,7 +6473,7 @@
         var pagerRoot = resolveTslPagerRoot(navRoot, target);
         if (layout === 'pages' && pagerRoot && typeof pagerRoot._tslPagerGoToElement === 'function'
             && target.closest && target.closest('.tsl-pages')) {
-            var ok = pagerRoot._tslPagerGoToElement(target);
+            var ok = pagerRoot._tslPagerGoToElement(target, animate ? { animate: true } : { animate: false });
             if (ok && target.id && history.replaceState) {
                 history.replaceState(null, '', '#' + target.id);
             }
@@ -6498,7 +6486,11 @@
         return true;
     }
 
-    function navigateTslDocumentHash(hash, scope) {
+    function navigateTslDocumentHash(hash, scope, opts) {
+        opts = opts || {};
+        if (opts.animate === undefined) {
+            opts.animate = false;
+        }
         var host = scope || document;
         var roots = [];
         if (host.classList && host.classList.contains('tsl-root')) {
@@ -6515,7 +6507,7 @@
         var target;
         for (i = 0; i < roots.length; i += 1) {
             target = findInDocumentAnchorTarget(hash, roots[i]);
-            if (target && navigateToInDocumentAnchor(target, roots[i])) {
+            if (target && navigateToInDocumentAnchor(target, roots[i], opts)) {
                 return true;
             }
         }
@@ -6524,7 +6516,7 @@
         }
         target = findInDocumentAnchorTarget(hash, host);
         if (target) {
-            return navigateToInDocumentAnchor(target, host);
+            return navigateToInDocumentAnchor(target, host, opts);
         }
         return false;
     }

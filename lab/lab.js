@@ -342,11 +342,11 @@
         var hash = labNavigateHashForBlockId(blockId);
         var ok = false;
         if (TalesmithTsl.navigateTslDocumentHash && hash && scope) {
-            ok = TalesmithTsl.navigateTslDocumentHash(hash, scope);
+            ok = TalesmithTsl.navigateTslDocumentHash(hash, scope, { animate: true });
         }
         var el = blockElementById(blockId);
         if (!ok && el && TalesmithTsl.navigateToInDocumentAnchor) {
-            ok = TalesmithTsl.navigateToInDocumentAnchor(el, scope || readerContentRoot());
+            ok = TalesmithTsl.navigateToInDocumentAnchor(el, scope || readerContentRoot(), { animate: true });
         }
         if (!ok && el) {
             if (TalesmithTsl.scrollTslElementIntoView) {
@@ -1331,7 +1331,7 @@
                 ev.preventDefault();
                 var hash = a.getAttribute('href');
                 if (TalesmithTsl.navigateTslDocumentHash && mount) {
-                    if (TalesmithTsl.navigateTslDocumentHash(hash, mount)) {
+                    if (TalesmithTsl.navigateTslDocumentHash(hash, mount, { animate: true })) {
                         labContentsActiveId = e.id;
                         scheduleLabContentsSync();
                         return;
