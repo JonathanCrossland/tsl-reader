@@ -2060,6 +2060,265 @@
         return pagePx * scale;
     }
 
+    var BOOK_TURN_MS = 820;
+    var BOOK_SHIFT_MS = 620;
+    var BOOK_SHIFT_EASE = 'cubic-bezier(.22,.61,.36,1)';
+    var BOOK_PERSPECTIVE_PX = 2400;
+
+    /**
+     * Book page turns (turn / slide / fade). Snapshots of the old and new pages animate in
+     * an overlay layer inside the pager viewport, which is removed when the effect ends.
+     * Real pages, spreads, fit scale and print are never touched.
+     */
+    function createBookPageFx(root, viewport) {
+        var current = null;
+
+        function mode() {
+            if (root.getAttribute('data-tsl-layout') !== 'pages' || tslCompactPagerHost()
+                || root.hasAttribute('data-tsl-print-all')
+                || document.documentElement.hasAttribute('data-tsl-printing')
+                || typeof Element.prototype.animate !== 'function') {
+                return 'off';
+            }
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                return 'off';
+            }
+            var m = root.getAttribute('data-tsl-page-turn');
+            return m === 'turn' || m === 'slide' || m === 'fade' ? m : 'off';
+        }
+
+        function stepPages(step) {
+            if (!step.classList.contains('tsl-spread')) {
+                return [step];
+            }
+            return Array.prototype.filter.call(step.children, function (el) {
+                return el.classList.contains('tsl-page');
+            });
+        }
+
+        /** Same page slots on screen (count and position), so per-page effects line up. */
+        function sameSlots(a, b) {
+            if (a.pages.length !== b.pages.length || a.pages.length > 2) {
+                return false;
+            }
+            return a.pages.every(function (item, i) {
+                var r = b.pages[i].rect;
+                return Math.abs(item.rect.left - r.left) < 2 && Math.abs(item.rect.width - r.width) < 2;
+            });
+        }
+
+        function snap(el) {
+            var rect = el.getBoundingClientRect();
+            var w = el.offsetWidth;
+            var h = el.offsetHeight;
+            if (!w || !h || !rect.width || !rect.height) {
+                return null;
+            }
+            var node = el.cloneNode(true);
+            stripMeasureCloneIds(node);
+            node.removeAttribute('tabindex');
+            var s = node.style;
+            s.position = 'absolute';
+            s.left = '0';
+            s.top = '0';
+            s.margin = '0';
+            s.width = s.minWidth = s.maxWidth = w + 'px';
+            s.height = s.minHeight = s.maxHeight = h + 'px';
+            s.display = getComputedStyle(el).display;
+            s.transform = 'scale(' + (rect.width / w) + ')';
+            s.transformOrigin = '0 0';
+            return { node: node, rect: rect };
+        }
+
+        function shot(step) {
+            var whole = step && snap(step);
+            if (!whole) {
+                return null;
+            }
+            var pages = stepPages(step).map(snap);
+            if (!pages.length || pages.indexOf(null) >= 0) {
+                return null;
+            }
+            return { whole: whole, pages: pages };
+        }
+
+        function box(cls, rect, origin) {
+            var el = document.createElement('div');
+            el.className = cls;
+            el.style.left = (rect.left - origin.left) + 'px';
+            el.style.top = (rect.top - origin.top) + 'px';
+            el.style.width = rect.width + 'px';
+            el.style.height = rect.height + 'px';
+            return el;
+        }
+
+        function pane(item) {
+            var el = document.createElement('div');
+            el.className = 'tsl-book-pane';
+            el.appendChild(item.node);
+            return el;
+        }
+
+        function face(item, back, inset, width) {
+            var el = document.createElement('div');
+            el.className = back ? 'tsl-book-face tsl-book-face--back' : 'tsl-book-face';
+            el.style.left = inset + 'px';
+            el.style.width = width + 'px';
+            if (item) {
+                el.appendChild(item.node);
+            }
+            var shade = document.createElement('div');
+            shade.className = 'tsl-book-shade';
+            el.appendChild(shade);
+            return el;
+        }
+
+        function easeInOutCubic(p) {
+            return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        }
+
+        /** Leaf hinged on the spine; spreads turn a full sheet, single pages swing edge-on. */
+        function turn(fx, origin, a, b, forward) {
+            var spread = b.pages.length === 2;
+            var last = b.pages.length - 1;
+            var right = b.pages[last].rect;
+            var pivot = spread ? (b.pages[0].rect.right + right.left) / 2 : right.left;
+            if (spread || !forward) {
+                var under = spread && !forward ? 1 : 0;
+                var keep = box('tsl-book-slot', b.pages[under].rect, origin);
+                keep.appendChild(pane(a.pages[under]));
+                fx.layer.appendChild(keep);
+            }
+            var leaf = box('tsl-book-leaf', {
+                left: pivot,
+                top: right.top,
+                width: right.right - pivot,
+                height: right.height
+            }, origin);
+            var inset = right.left - pivot;
+            leaf.appendChild(face((forward ? a : b).pages[last], false, inset, right.width));
+            if (spread) {
+                leaf.appendChild(face((forward ? b : a).pages[0], true, inset, right.width));
+            }
+            fx.layer.appendChild(leaf);
+            var flat = spread ? -180 : -90;
+            var from = forward ? 0 : flat;
+            var to = forward ? flat : 0;
+            var dur = spread ? BOOK_TURN_MS : Math.round(BOOK_TURN_MS * 0.7);
+            var t0 = 0;
+            function paint(p) {
+                var e = easeInOutCubic(p);
+                leaf.style.transform = 'perspective(' + BOOK_PERSPECTIVE_PX + 'px) rotateY(' + (from + (to - from) * e) + 'deg)';
+                leaf.style.setProperty('--tsl-book-shade', String(spread ? Math.sin(e * Math.PI) : (forward ? e : 1 - e)));
+            }
+            function frame(now) {
+                if (!t0) {
+                    t0 = now;
+                }
+                var p = Math.min(1, (now - t0) / dur);
+                paint(p);
+                if (p < 1) {
+                    fx.raf = requestAnimationFrame(frame);
+                } else {
+                    finish();
+                }
+            }
+            paint(0);
+            fx.raf = requestAnimationFrame(frame);
+            fx.timer = window.setTimeout(finish, dur + 120);
+        }
+
+        /** Slide / fade within each page slot, so the page frame stays put. */
+        function shift(fx, origin, a, b, dir, m) {
+            var axis = m === 'slide' ? 'translateX(' : 'translateY(';
+            var unit = m === 'slide' ? '%)' : 'px)';
+            var dist = m === 'slide' ? 100 : 14;
+            var timing = { duration: BOOK_SHIFT_MS, easing: BOOK_SHIFT_EASE, fill: 'both' };
+            var out = [
+                { transform: axis + '0' + unit, opacity: 1 },
+                { transform: axis + (-dir * dist) + unit, opacity: 0 }
+            ];
+            var into = [
+                { transform: axis + (dir * dist) + unit, opacity: 0 },
+                { transform: axis + '0' + unit, opacity: 1 }
+            ];
+            b.pages.forEach(function (item, i) {
+                var slot = box('tsl-book-slot', item.rect, origin);
+                var oldPane = pane(a.pages[i]);
+                var newPane = pane(item);
+                slot.appendChild(oldPane);
+                slot.appendChild(newPane);
+                fx.layer.appendChild(slot);
+                fx.anims.push(oldPane.animate(out, timing), newPane.animate(into, timing));
+            });
+            fx.timer = window.setTimeout(finish, BOOK_SHIFT_MS + 40);
+        }
+
+        /** Steps with a different page count (cover → spread): fade the old step away. */
+        function crossfade(fx, origin, a) {
+            var ghost = box('tsl-book-ghost', a.whole.rect, origin);
+            ghost.appendChild(a.whole.node);
+            fx.layer.appendChild(ghost);
+            fx.anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+                duration: BOOK_SHIFT_MS,
+                easing: BOOK_SHIFT_EASE,
+                fill: 'both'
+            }));
+            fx.timer = window.setTimeout(finish, BOOK_SHIFT_MS + 40);
+        }
+
+        function run(m, a, b, dir) {
+            if (!b) {
+                return;
+            }
+            var layer = document.createElement('div');
+            layer.className = 'tsl-book-fx';
+            layer.setAttribute('aria-hidden', 'true');
+            viewport.appendChild(layer);
+            var origin = layer.getBoundingClientRect();
+            var fx = { layer: layer, anims: [], raf: 0, timer: 0 };
+            current = fx;
+            if (!sameSlots(a, b)) {
+                crossfade(fx, origin, a);
+            } else if (m === 'turn') {
+                turn(fx, origin, a, b, dir > 0);
+            } else {
+                shift(fx, origin, a, b, dir, m);
+            }
+        }
+
+        function finish() {
+            var fx = current;
+            if (!fx) {
+                return;
+            }
+            current = null;
+            if (fx.raf) {
+                cancelAnimationFrame(fx.raf);
+            }
+            window.clearTimeout(fx.timer);
+            fx.anims.forEach(function (anim) { anim.cancel(); });
+            if (fx.layer.parentNode) {
+                fx.layer.parentNode.removeChild(fx.layer);
+            }
+        }
+
+        /** Snapshot the outgoing step; the returned play(newStep) runs once the new step is laid out. */
+        function prepare(oldStep, dir) {
+            finish();
+            var m = mode();
+            var before = m === 'off' ? null : shot(oldStep);
+            if (!before) {
+                return null;
+            }
+            return function play(newStep) {
+                run(m, before, shot(newStep), dir);
+            };
+        }
+
+        return { prepare: prepare, finish: finish };
+    }
+
     function attachPagePager(root, pagesEl) {
         var state = { index: 0, activePage: null, lastView: '', scaleRaf: 0, stageW: -1, stageH: -1, scaling: false };
 
@@ -2098,6 +2357,8 @@
         viewport.appendChild(pagesEl);
         viewport.appendChild(prevBtn);
         viewport.appendChild(nextBtn);
+
+        var bookFx = createBookPageFx(root, viewport);
 
         function visiblePages() {
             return Array.prototype.filter.call(
@@ -2895,7 +3156,15 @@
             }
         }
 
-        function goToIndex(idx) {
+        function flushViewportScale() {
+            if (state.scaleRaf) {
+                cancelAnimationFrame(state.scaleRaf);
+                state.scaleRaf = 0;
+            }
+            applyViewportScale();
+        }
+
+        function goToIndex(idx, opts) {
             var view = root.getAttribute('data-tsl-page-view') || 'single';
             var steps = stepsForView(view);
             if (!steps.length) {
@@ -2905,6 +3174,12 @@
             if (i === state.index) {
                 refresh();
                 return true;
+            }
+            var playBookFx = null;
+            if (opts && opts.animate) {
+                playBookFx = bookFx.prepare(steps[state.index], i > state.index ? 1 : -1);
+            } else {
+                bookFx.finish();
             }
             if (tslCompactPagerHost()) {
                 root.setAttribute('data-tsl-pager-anim', '1');
@@ -2916,6 +3191,10 @@
             state.index = i;
             rememberActiveFromStep(steps[state.index]);
             refresh();
+            if (playBookFx) {
+                flushViewportScale();
+                playBookFx(stepsForView(root.getAttribute('data-tsl-page-view') || 'single')[state.index]);
+            }
             return true;
         }
 
@@ -2926,7 +3205,7 @@
             if (next < 0 || next >= steps.length) {
                 return false;
             }
-            return goToIndex(next);
+            return goToIndex(next, { animate: true });
         }
 
         function pagerInfo() {
@@ -3093,6 +3372,7 @@
         });
 
         function preparePagerForPrint() {
+            bookFx.finish();
             if (state.scaleRaf) {
                 cancelAnimationFrame(state.scaleRaf);
                 state.scaleRaf = 0;
@@ -4381,8 +4661,12 @@
         pageFit: 'scale',
         dyslexiaFont: false,
         highContrast: false,
-        readingRuler: false
+        readingRuler: false,
+        bookStyle: false,
+        pageTurn: 'off'
     };
+
+    var READER_PAGE_TURNS = ['off', 'turn', 'slide', 'fade'];
 
     function readerDefaultLayout() {
         return tslCompactPagerHost() ? 'scroll' : 'pages';
@@ -4644,6 +4928,10 @@
         p.dyslexiaFont = !!p.dyslexiaFont;
         p.highContrast = !!p.highContrast;
         p.readingRuler = !!p.readingRuler;
+        p.bookStyle = !!p.bookStyle;
+        if (READER_PAGE_TURNS.indexOf(p.pageTurn) < 0) {
+            p.pageTurn = 'off';
+        }
         return p;
     }
 
@@ -5783,6 +6071,8 @@
         root.setAttribute('data-tsl-reader-width', p.width || 'medium');
         root.setAttribute('data-tsl-layout', layout);
         root.setAttribute('data-tsl-page-fit', tslAuthorPrintLayout() ? 'native' : getPageFit());
+        root.toggleAttribute('data-tsl-book-style', !!p.bookStyle);
+        root.setAttribute('data-tsl-page-turn', p.pageTurn || 'off');
         syncReadingRuler(root);
         if (getReadingPrefs().readingRuler) {
             syncReadingRulerHighlightCss(root);
@@ -5820,7 +6110,7 @@
         if (key === 'width') {
             return l === 'scroll';
         }
-        if (key === 'pageFit') {
+        if (key === 'pageFit' || key === 'bookStyle' || key === 'pageTurn') {
             return l === 'pages';
         }
         if (key === 'layout') {
@@ -5867,8 +6157,10 @@
         var p = getStoredReadingPrefs();
         if (key === 'size') {
             p.size = parseInt(value, 10);
-        } else if (key === 'dyslexiaFont' || key === 'highContrast' || key === 'readingRuler') {
+        } else if (key === 'dyslexiaFont' || key === 'highContrast' || key === 'readingRuler' || key === 'bookStyle') {
             p[key] = !!value;
+        } else if (key === 'pageTurn') {
+            p.pageTurn = READER_PAGE_TURNS.indexOf(value) < 0 ? 'off' : value;
         } else {
             p[key] = value;
         }
@@ -5940,9 +6232,11 @@
         container.querySelectorAll('[data-tsl-pref-toggle]').forEach(function (btn) {
             var tKey = btn.getAttribute('data-tsl-pref-toggle');
             var on = !!p[tKey];
+            var tApplies = readingPrefApplies(tKey, layout);
             btn.classList.toggle('is-on', on);
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
             btn.textContent = on ? 'On' : 'Off';
+            btn.disabled = !tApplies;
         });
     }
 
@@ -7369,12 +7663,16 @@
         syncDocStyleUI();
     }
 
-    function ensureReaderAdvancedTab() {
+    /**
+     * Inject a T-menu tab + panel into reader hosts that do not ship it.
+     * opts: { name, label, iconHtml?, panelHtml?, before? } → calls onPanel(panel) once per new panel.
+     */
+    function ensureReaderTMenuTab(opts, onPanel) {
         if (typeof document === 'undefined' || !document.querySelectorAll) {
             return;
         }
         document.querySelectorAll('[data-reader-tmenu]').forEach(function (root) {
-            if (root.querySelector('[data-reader-tmenu-tab-panel="advanced"]')) {
+            if (root.querySelector('[data-reader-tmenu-tab-panel="' + opts.name + '"]')) {
                 return;
             }
             var tabs = root.querySelector('[role="tablist"]');
@@ -7384,22 +7682,32 @@
             }
             var btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'rd-tmenu-tab';
-            btn.id = 'rd-tab-advanced';
+            btn.className = opts.iconHtml ? 'rd-tmenu-tab rd-tmenu-tab--icon' : 'rd-tmenu-tab';
+            btn.id = 'rd-tab-' + opts.name;
             btn.setAttribute('role', 'tab');
             btn.setAttribute('aria-selected', 'false');
-            btn.setAttribute('aria-controls', 'rd-panel-advanced');
-            btn.setAttribute('data-reader-tmenu-tab', 'advanced');
+            btn.setAttribute('aria-controls', 'rd-panel-' + opts.name);
+            btn.setAttribute('data-reader-tmenu-tab', opts.name);
             btn.tabIndex = -1;
-            btn.textContent = 'Advanced';
-            tabs.appendChild(btn);
+            if (opts.iconHtml) {
+                btn.title = opts.label;
+                btn.setAttribute('aria-label', opts.label);
+                btn.innerHTML = opts.iconHtml;
+            } else {
+                btn.textContent = opts.label;
+            }
+            var beforeTab = opts.before ? tabs.querySelector('[data-reader-tmenu-tab="' + opts.before + '"]') : null;
+            tabs.insertBefore(btn, beforeTab);
             var panel = document.createElement('section');
             panel.className = 'rd-tmenu-tab-panel';
-            panel.id = 'rd-panel-advanced';
+            panel.id = 'rd-panel-' + opts.name;
             panel.setAttribute('role', 'tabpanel');
-            panel.setAttribute('aria-labelledby', 'rd-tab-advanced');
-            panel.setAttribute('data-reader-tmenu-tab-panel', 'advanced');
+            panel.setAttribute('aria-labelledby', btn.id);
+            panel.setAttribute('data-reader-tmenu-tab-panel', opts.name);
             panel.hidden = true;
+            if (opts.panelHtml) {
+                panel.innerHTML = opts.panelHtml;
+            }
             host.appendChild(panel);
             btn.addEventListener('click', function () {
                 root.querySelectorAll('[data-reader-tmenu-tab]').forEach(function (tab) {
@@ -7414,6 +7722,45 @@
                     section.hidden = !on;
                 });
             });
+            if (onPanel) {
+                onPanel(panel);
+            }
+        });
+    }
+
+    function ensureReaderAdvancedTab() {
+        ensureReaderTMenuTab({ name: 'advanced', label: 'Advanced' });
+    }
+
+    var READER_BOOK_ICON = '<svg class="rd-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        + '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>';
+
+    function readerBookPanelHtml() {
+        var turns = [['off', 'Off'], ['turn', 'Turn'], ['slide', 'Slide'], ['fade', 'Fade']];
+        return '<div class="rd-fld rd-fld--toggle"><span class="rd-fld-l">Book style</span>'
+            + '<button type="button" class="rd-a11y-toggle" data-tsl-pref-toggle="bookStyle" aria-pressed="false">Off</button></div>'
+            + '<div class="rd-fld"><span class="rd-fld-l">Animation</span>'
+            + '<div class="rd-seg rd-seg--fill" role="radiogroup" aria-label="Page animation">'
+            + turns.map(function (t) {
+                return '<button type="button" role="radio" aria-checked="false" data-tsl-pref="pageTurn" data-value="' + t[0] + '">' + t[1] + '</button>';
+            }).join('')
+            + '</div></div>'
+            + '<p class="rd-a11y-note">Book feel for paged layout.</p>';
+    }
+
+    /** Reader hosts bind prefs on their a11y panel only, so the injected Book panel binds itself. */
+    function ensureReaderBookTab() {
+        ensureReaderTMenuTab({
+            name: 'book',
+            label: 'Book',
+            iconHtml: READER_BOOK_ICON,
+            panelHtml: readerBookPanelHtml(),
+            before: 'advanced'
+        }, function (panel) {
+            bindReadingPrefsUI(panel);
+            document.addEventListener('tsl:readingprefs', function () {
+                syncReadingPrefsUI(panel);
+            });
         });
     }
 
@@ -7422,6 +7769,7 @@
             return;
         }
         ensureReaderAdvancedTab();
+        ensureReaderBookTab();
         document.querySelectorAll('[data-tsl-lab-tab-panel="read"] [data-tsl-doc-style], [data-reader-tmenu-tab-panel="style"] [data-tsl-doc-style]').forEach(function (old) {
             if (old.parentNode) {
                 old.parentNode.removeChild(old);

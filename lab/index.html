@@ -7,7 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="../images/talesmith.svg">
     <link rel="alternate icon" type="image/png" href="../images/talesmith.png" sizes="240x240">
     <link rel="apple-touch-icon" href="../images/talesmith.png">
-    <link rel="stylesheet" href="../player/tsl.css?v=20261208e">
+    <link rel="stylesheet" href="../player/tsl.css?v=20261209a">
     <link rel="stylesheet" href="../player/lab.css?v=20261208l">
     <script>
     /* Stamp the saved reader theme on <html> before first paint so lab chrome and page
@@ -93,6 +93,9 @@
                     </button>
                     <button type="button" class="tsl-lab-tab tsl-lab-tab--icon" role="tab" id="tsl-lab-tab-bookmarks" aria-selected="false" aria-controls="tsl-lab-panel-bookmarks" data-tsl-lab-tab="bookmarks" tabindex="-1" title="Bookmarks" aria-label="Bookmarks">
                         <svg class="tsl-lab-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg>
+                    </button>
+                    <button type="button" class="tsl-lab-tab tsl-lab-tab--icon" role="tab" id="tsl-lab-tab-book" aria-selected="false" aria-controls="tsl-lab-panel-book" data-tsl-lab-tab="book" tabindex="-1" title="Book" aria-label="Book">
+                        <svg class="tsl-lab-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 5c-1.1-.35-2.3-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
                     </button>
                     <button type="button" class="tsl-lab-tab" role="tab" id="tsl-lab-tab-advanced" aria-selected="false" aria-controls="tsl-lab-panel-advanced" data-tsl-lab-tab="advanced" tabindex="-1">Advanced</button>
                 </div>
@@ -183,6 +186,22 @@
                         <p class="tsl-lab-read-note tsl-lab-read-note--block">Ctrl+F (⌘F) open · F3 or Ctrl+G next · Shift+F3 or Ctrl+Shift+G previous · Ctrl+D toggle bookmark</p>
                         <ol class="tsl-lab-search-results" data-tsl-search-results></ol>
                     </section>
+                    <section class="tsl-lab-read tsl-lab-tab-panel" id="tsl-lab-panel-book" role="tabpanel" aria-labelledby="tsl-lab-tab-book" data-tsl-lab-tab-panel="book" hidden>
+                        <div class="tsl-lab-read-row tsl-lab-read-row--toggle">
+                            <span class="tsl-lab-read-label">Book style</span>
+                            <button type="button" class="tsl-lab-toggle" data-tsl-pref-toggle="bookStyle" aria-pressed="false">Off</button>
+                        </div>
+                        <div class="tsl-lab-read-row">
+                            <span class="tsl-lab-read-label">Animation</span>
+                            <div class="tsl-lab-seg" role="radiogroup" aria-label="Page animation">
+                                <button type="button" role="radio" data-tsl-pref="pageTurn" data-value="off">Off</button>
+                                <button type="button" role="radio" data-tsl-pref="pageTurn" data-value="turn">Turn</button>
+                                <button type="button" role="radio" data-tsl-pref="pageTurn" data-value="slide">Slide</button>
+                                <button type="button" role="radio" data-tsl-pref="pageTurn" data-value="fade">Fade</button>
+                            </div>
+                        </div>
+                        <p class="tsl-lab-read-note tsl-lab-read-note--block">Book feel for paged layout.</p>
+                    </section>
                     <section class="tsl-lab-read tsl-lab-tab-panel" id="tsl-lab-panel-advanced" role="tabpanel" aria-labelledby="tsl-lab-tab-advanced" data-tsl-lab-tab-panel="advanced" hidden></section>
                     <section class="tsl-lab-read tsl-lab-tab-panel" id="tsl-lab-panel-bookmarks" role="tabpanel" aria-labelledby="tsl-lab-tab-bookmarks" data-tsl-lab-tab-panel="bookmarks" hidden>
                         <button type="button" class="tsl-lab-btn tsl-lab-btn-secondary tsl-lab-bookmark-add" data-tsl-bookmark-add>Add bookmark here</button>
@@ -209,7 +228,7 @@
         };
     })(window);
     </script>
-    <script src="../player/tsl.js?v=20261208l"></script>
+    <script src="../player/tsl.js?v=20261209a"></script>
     <script src="lab-rules.js"></script>
     <script src="lab-documents.js"></script>
     <script src="lab.js?v=20261208c"></script>
