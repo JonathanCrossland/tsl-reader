@@ -165,105 +165,88 @@
     --tsl-rule: #ffe066;
 }
 
-.tsl-reading-ruler-band {
+/* Reading ruler: dim the page; mute the line above and below; leave the focus line clear. */
+.tsl-reading-ruler {
     position: fixed;
-    z-index: 120;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    overflow: visible;
+    z-index: 40;
     pointer-events: none;
-    box-sizing: border-box;
-    background: transparent;
-    border: 0;
-    box-shadow: none;
-    overflow: hidden;
-    max-height: calc(var(--tsl-ruler-line-h, 1.45em) * 3);
-    transition: top 0.06s ease, height 0.06s ease, left 0.06s ease, width 0.06s ease;
+    --tsl-ruler-shade: rgba(20, 18, 16, 0.5);
+    --tsl-ruler-band-mute: rgba(20, 18, 16, 0.22);
+    --tsl-ruler-lip: rgba(20, 18, 16, 0.28);
+    --tsl-ruler-pad: 12px;
 }
 
-/* Top and bottom thirds: soft shade; centre third stays clear for the focus line. */
-.tsl-reading-ruler-band::before,
-.tsl-reading-ruler-band::after {
+.tsl-reading-ruler[hidden] {
+    display: none !important;
+}
+
+.tsl-reading-ruler-slot {
+    position: fixed;
+    box-sizing: border-box;
+    pointer-events: none;
+    background: transparent;
+    box-shadow: 0 0 0 100vmax var(--tsl-ruler-shade);
+}
+
+/* Adjacent lines (bands above and below the focus line) — not the focus line itself. */
+.tsl-reading-ruler-slot::before,
+.tsl-reading-ruler-slot::after {
     content: "";
     position: absolute;
     left: 0;
     right: 0;
-    height: 33.333%;
+    height: var(--tsl-ruler-pad, 12px);
     pointer-events: none;
+    background: var(--tsl-ruler-band-mute);
 }
 
-.tsl-reading-ruler-band::before {
+.tsl-reading-ruler-slot::before {
     top: 0;
-    background: linear-gradient(
-        to bottom,
-        color-mix(in srgb, var(--tsl-ink) 14%, transparent),
-        transparent
-    );
 }
 
-.tsl-reading-ruler-band::after {
+.tsl-reading-ruler-slot::after {
     bottom: 0;
-    background: linear-gradient(
-        to top,
-        color-mix(in srgb, var(--tsl-ink) 14%, transparent),
-        transparent
-    );
 }
 
-.tsl-reading-ruler-line {
-    position: static;
-    z-index: auto;
-    display: inline;
-    font: inherit !important;
-    font-size: inherit !important;
-    line-height: inherit !important;
-    letter-spacing: inherit !important;
-    font-weight: inherit !important;
-    vertical-align: baseline;
-    padding: 0;
-    margin: 0;
-    border: 0;
-    background: transparent !important;
-    box-decoration-break: clone;
-    -webkit-box-decoration-break: clone;
+/* Focus line: no fill — only light rules so the type stays native. */
+.tsl-reading-ruler-linebar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    background: transparent;
+    border-top: 1px solid var(--tsl-ruler-lip);
+    border-bottom: 1px solid var(--tsl-ruler-lip);
+    box-sizing: border-box;
 }
 
-.tsl-root[data-tsl-layout="pages"] .tsl-body .tsl-reading-ruler-line,
-.tsl-root .tsl-body .tsl-reading-ruler-line,
-.document-tsl .tsl-reading-ruler-line {
-    font: inherit !important;
-    font-size: inherit !important;
-    line-height: inherit !important;
+.tsl-reading-ruler[data-tsl-reader-theme="sepia"] {
+    --tsl-ruler-shade: rgba(48, 34, 14, 0.52);
+    --tsl-ruler-band-mute: rgba(48, 34, 14, 0.24);
+    --tsl-ruler-lip: rgba(72, 50, 22, 0.3);
 }
 
-.tsl-root[data-tsl-reader-theme="light"] .tsl-body .tsl-reading-ruler-line,
-.tsl-root[data-tsl-reader-theme="sepia"] .tsl-body .tsl-reading-ruler-line,
-.document-tsl[data-tsl-reader-theme="light"] .tsl-reading-ruler-line,
-.document-tsl[data-tsl-reader-theme="sepia"] .tsl-reading-ruler-line {
-    color: #000 !important;
-    text-shadow:
-        0 0 1px #fff,
-        0 0 10px rgba(255, 255, 255, 0.95),
-        0 1px 2px rgba(255, 255, 255, 0.85);
+.tsl-reading-ruler[data-tsl-reader-theme="dark"] {
+    --tsl-ruler-shade: rgba(0, 0, 0, 0.76);
+    --tsl-ruler-band-mute: rgba(0, 0, 0, 0.34);
+    --tsl-ruler-lip: rgba(255, 255, 255, 0.16);
 }
 
-.tsl-root[data-tsl-reader-theme="dark"] .tsl-body .tsl-reading-ruler-line,
-.document-tsl[data-tsl-reader-theme="dark"] .tsl-reading-ruler-line {
-    color: #fff !important;
-    text-shadow:
-        0 0 2px #000,
-        0 0 12px rgba(255, 255, 255, 0.65),
-        0 1px 3px #000;
+.tsl-reading-ruler[data-tsl-reader-contrast="high"] {
+    --tsl-ruler-shade: rgba(0, 0, 0, 0.84);
+    --tsl-ruler-band-mute: rgba(0, 0, 0, 0.4);
+    --tsl-ruler-lip: rgba(255, 255, 255, 0.28);
 }
 
-.tsl-root[data-tsl-reader-contrast="high"] .tsl-reading-ruler-line,
-.document-tsl[data-tsl-reader-contrast="high"] .tsl-reading-ruler-line {
-    color: #fff;
-    text-shadow:
-        0 0 2px #000,
-        0 0 14px #fff,
-        0 0 3px #000;
-}
-
-.tsl-root[data-tsl-reader-contrast="high"][data-tsl-reader-theme="sepia"] .tsl-reading-ruler-line {
-    color: #fff;
+.tsl-reading-ruler[data-tsl-reader-contrast="high"][data-tsl-reader-theme="light"],
+.tsl-reading-ruler[data-tsl-reader-contrast="high"][data-tsl-reader-theme="sepia"] {
+    --tsl-ruler-band-mute: rgba(0, 0, 0, 0.32);
+    --tsl-ruler-lip: rgba(0, 0, 0, 0.42);
 }
 
 .tsl-root[data-tsl-reading-ruler="1"][data-tsl-compact-pager="1"] .tsl-pager-viewport::before,
@@ -3144,7 +3127,8 @@ a.studio-lean-toc-link:active {
     [data-tsl-bookmark-dogear],
     [data-tsl-bookmark-mark],
     [data-tsl-cover-stack],
-    .tsl-pager-status {
+    .tsl-pager-status,
+    .tsl-reading-ruler {
         display: none !important;
     }
 

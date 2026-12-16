@@ -2483,6 +2483,16 @@
      * Colophon height is the column width times the image aspect ratio.
      * Set it before pagination measures the row, so an unloaded image cannot collapse to 0.
      */
+    function applyIntrinsicImageBox(img, src) {
+        var box = tslBoxFromSrcSync(src);
+        if (!img || !box) {
+            return;
+        }
+        img.setAttribute('width', String(Math.round(box.w)));
+        img.setAttribute('height', String(Math.round(box.h)));
+        img.style.aspectRatio = box.w + ' / ' + box.h;
+    }
+
     function lockColophonImageBoxes(container) {
         if (!container || !container.querySelectorAll) {
             return;
@@ -4582,6 +4592,31 @@
             if (pageFlowFitsHeight(probe.height, probe.budget)) {
                 return;
             }
+            /* One correction from the measured overflow. The binary search below is only
+               the fallback, so a large illustration is not laid out a dozen times. */
+            var overflowPx = probe.height - Math.max(0, probe.budget - TSL_PAGE_FLOW_SLACK_PX);
+            var measuredImgs = measureBody.querySelectorAll('figure.tsl-block--image img, figure.tsl-block--colophon img');
+            var fast = limits.slice();
+            var usedFast = false;
+            for (fi = 0; fi < n; fi += 1) {
+                var naturalH = measuredImgs[fi] ? measuredImgs[fi].offsetHeight : 0;
+                if (naturalH > 32 && overflowPx > 0) {
+                    fast[fi] = Math.max(32, Math.floor(naturalH - overflowPx));
+                    overflowPx = 0;
+                    usedFast = true;
+                }
+            }
+            if (usedFast) {
+                var fastProbe = measureFlowStackHeight(pg, row, fast);
+                if (pageFlowFitsHeight(fastProbe.height, fastProbe.budget)) {
+                    for (fi = 0; fi < n; fi += 1) {
+                        if (fast[fi] > 0) {
+                            applyImageMaxHeightPx(figs[fi].querySelector('img'), fast[fi]);
+                        }
+                    }
+                    return;
+                }
+            }
             for (fi = 0; fi < n; fi += 1) {
                 var lo = 32;
                 var hi = 8000;
@@ -4926,11 +4961,7 @@
         }
 
         /** Page sections (running chrome, spreads) for laid-out pages; pageCount fills [PageCount]. */
-        function composePagesEl(pageList, pageCount) {
-            var pagesEl = document.createElement('div');
-            pagesEl.className = 'tsl-pages';
-            var spreadEl = null;
-            pageList.forEach(function (pg) {
+        function appendComposedPage(pagesEl, pg, spreadEl, pageCount) {
                 var section = document.createElement('section');
                 section.className = 'tsl-page';
                 section.setAttribute('data-tsl-side', pg.side);
@@ -4996,6 +5027,15 @@
                     spreadEl = null;
                     pagesEl.appendChild(section);
                 }
+                return spreadEl;
+        }
+
+        function composePagesEl(pageList, pageCount) {
+            var pagesEl = document.createElement('div');
+            pagesEl.className = 'tsl-pages';
+            var spreadEl = null;
+            pageList.forEach(function (pg) {
+                spreadEl = appendComposedPage(pagesEl, pg, spreadEl, pageCount);
             });
             return pagesEl;
         }
@@ -5033,6 +5073,10 @@
             if (window.location.hash) {
                 navigateTslDocumentHash(window.location.hash, targetRoot);
             }
+            if (mount._tslCompactRepaginatePending && typeof mount._tslCompactRepaginate === 'function') {
+                mount._tslCompactRepaginatePending = false;
+                mount._tslCompactRepaginate();
+            }
             return targetRoot;
         }
 
@@ -5065,11 +5109,7 @@
             return pages.filter(function (p) { return p !== current && p.body.childNodes.length > 0; });
         }
 
-        if (paginateBlocks(function () { return closedPages().length >= TSL_PREVIEW_PAGES; })) {
-            return finishPagination(root, 0);
-        }
-
-        var previewPages = closedPages().slice(0, TSL_PREVIEW_PAGES).map(function (pg) {
+        function clonePageForPublish(pg) {
             return {
                 side: pg.side,
                 physical: pg.physical,
@@ -5077,24 +5117,70 @@
                 fullBleed: pg.fullBleed,
                 keepSpread: pg.keepSpread,
                 cover: pg.cover,
-                endBlockIndex: pg.endBlockIndex,
+                blank: pg.blank,
+                resolvedRunningHeader: pg.resolvedRunningHeader,
                 header: pg.header,
                 footer: pg.footer,
-                tocSlice: pg.tocSlice,
-                bookIndexSlice: pg.bookIndexSlice,
-                tocBlock: pg.tocBlock,
-                imageIndexBlock: pg.imageIndexBlock,
                 body: pg.body.cloneNode(true)
             };
-        });
-        previewPages.forEach(function (pg) {
-            applyRunningChromeFromTimeline(pg);
-        });
-        resolveRunningHeadersOnPages(previewPages);
+        }
+
+        /* Cover plus the facing pages, including the next illustrations.
+           Stop only once the last real page is not a left page waiting for its partner. */
+        function previewReady() {
+            var closed = closedPages();
+            if (closed.length < 4) {
+                return false;
+            }
+            var i = closed.length - 1;
+            while (i >= 0 && closed[i].fullBleed && !closed[i].keepSpread) {
+                i -= 1;
+            }
+            if (i >= 0 && closed[i].side === 'left') {
+                return false;
+            }
+            return true;
+        }
+
+        if (paginateBlocks(previewReady)) {
+            return finishPagination(root, 0);
+        }
+
+        var previewSource = closedPages();
+        resolveRunningHeadersOnPages(previewSource);
+        var previewPages = previewSource.map(clonePageForPublish);
         refreshIndexBlocksInPages(previewPages, blocks);
         root.setAttribute('data-tsl-paginating', '1');
-        bindPagedRoot(root, composePagesEl(previewPages, '\u2026'));
+        var previewEl = composePagesEl(previewPages, '\u2026');
+        bindPagedRoot(root, previewEl);
         notifyTslRender(mount, 'preview', root);
+        var publishedCount = previewPages.length;
+        var publishSpread = null;
+        var lastSpread = previewEl.lastElementChild;
+        if (lastSpread && lastSpread.classList.contains('tsl-spread')
+            && !lastSpread.querySelector('.tsl-page[data-tsl-side="right"]')) {
+            publishSpread = lastSpread;
+        }
+
+        function publishClosedPages() {
+            var pagesEl = root.querySelector('.tsl-pages');
+            if (!pagesEl || !root.isConnected) {
+                return;
+            }
+            var closed = closedPages();
+            if (closed.length <= publishedCount) {
+                return;
+            }
+            resolveRunningHeadersOnPages(closed);
+            var i;
+            for (i = publishedCount; i < closed.length; i += 1) {
+                publishSpread = appendComposedPage(pagesEl, clonePageForPublish(closed[i]), publishSpread, '\u2026');
+            }
+            publishedCount = closed.length;
+            if (typeof root._tslPagerRefresh === 'function') {
+                root._tslPagerRefresh();
+            }
+        }
 
         function continuePagination() {
             if (mount._tslRenderJob !== job || !root.isConnected) {
@@ -5110,6 +5196,7 @@
                 notifyTslRender(mount, 'complete', root);
                 throw err;
             }
+            publishClosedPages();
             if (!finished) {
                 setTimeout(continuePagination, 0);
                 return;
@@ -5117,6 +5204,9 @@
             var stepIndex = typeof root._tslPagerInfo === 'function' ? root._tslPagerInfo().index : 0;
             if (root._tslPagerResizeObs) {
                 root._tslPagerResizeObs.disconnect();
+            }
+            if (root._tslRulerCleanup) {
+                root._tslRulerCleanup();
             }
             var finalRoot = root.cloneNode(false);
             mount.replaceChild(finalRoot, root);
@@ -5914,8 +6004,14 @@
         if (!mount || !root) {
             return;
         }
-        mount._tslCompactRepaginate = function () {
+            mount._tslCompactRepaginate = function () {
             if (!tslCompactPagerHost() || !mount._tslParsed || mount._tslCompactRepaginating) {
+                return;
+            }
+            /* A second layout here drops the root that is still paginating, so Next
+               stays disabled on the cover preview. Finish this pass, then run once. */
+            if (mount.querySelector('.tsl-root[data-tsl-paginating="1"]')) {
+                mount._tslCompactRepaginatePending = true;
                 return;
             }
             mount._tslCompactRepaginating = true;
@@ -6123,9 +6219,15 @@
         }
         while (node && node !== boundary) {
             if (node.nodeType === 1 && typeof getComputedStyle === 'function') {
-                var lhRaw = getComputedStyle(node).lineHeight;
+                var cs = getComputedStyle(node);
+                var lhRaw = cs.lineHeight;
                 var lh = parseFloat(lhRaw);
-                if (lh > 0 && isFinite(lh)) {
+                if (lhRaw === 'normal' || !(lh > 0) || !isFinite(lh)) {
+                    var fs = parseFloat(cs.fontSize);
+                    if (fs > 0) {
+                        return fs * 1.45;
+                    }
+                } else if (lh > 0 && isFinite(lh)) {
                     return lh;
                 }
             }
@@ -6167,131 +6269,90 @@
         return null;
     }
 
-    function readingRulerTarget(root) {
-        var pages = readingRulerPagesInView(root);
-        if (pages.length === 1) {
-            return pages[0].querySelector('.tsl-body') || pages[0];
+    function readingRulerElement(range) {
+        var node = range && range.startContainer;
+        if (node && node.nodeType === 3) {
+            node = node.parentElement;
         }
-        return root.querySelector('.document-tsl')
-            || root.querySelector('.tsl-body')
-            || root;
+        return node && node.nodeType === 1 ? node : null;
     }
 
-    function expandRangeToLineSimple(range) {
-        if (!range) {
+    /** Top of the line grid inside the block that holds the caret. */
+    function readingRulerBlockTop(el, boundary) {
+        var node = el;
+        while (node && node !== boundary) {
+            if (node.nodeType === 1) {
+                var display = getComputedStyle(node).display;
+                if (display === 'block' || display === 'list-item' || display === 'flow-root'
+                    || display === 'table-cell' || display === 'flex' || display === 'grid') {
+                    var rect = node.getBoundingClientRect();
+                    var cs = getComputedStyle(node);
+                    return rect.top
+                        + (parseFloat(cs.borderTopWidth) || 0)
+                        + (parseFloat(cs.paddingTop) || 0);
+                }
+            }
+            node = node.parentElement;
+        }
+        return boundary.getBoundingClientRect().top;
+    }
+
+    /**
+     * Line under the pointer, from the caret box only. Does not change the selection
+     * or the text, so the page cannot scroll or reflow while the ruler moves.
+     */
+    function readingRulerAtClient(root, clientX, clientY) {
+        var target = readingRulerTargetAt(root, clientX, clientY);
+        if (!target) {
             return null;
         }
-        var r = range.cloneRange();
-        if (r.startContainer.nodeType === 3) {
-            var text = r.startContainer.textContent || '';
-            var start = r.startOffset;
-            var end = r.startOffset;
-            while (start > 0 && text.charAt(start - 1) !== '\n') {
-                start -= 1;
-            }
-            while (end < text.length && text.charAt(end) !== '\n') {
-                end += 1;
-            }
-            r.setStart(r.startContainer, start);
-            r.setEnd(r.startContainer, end);
-            return r;
-        }
-        return r;
-    }
-
-    function lineRangeFromCaret(range, boundary) {
-        if (!range || !boundary || !boundary.contains(range.startContainer)) {
+        var box = target.getBoundingClientRect();
+        if (box.width < 8 || box.height < 8) {
             return null;
         }
-        if (typeof window !== 'undefined' && window.getSelection && typeof Selection !== 'undefined'
-            && Selection.prototype.modify) {
-            var sel = window.getSelection();
-            var saved = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-            sel.removeAllRanges();
-            sel.addRange(range.cloneRange());
-            try {
-                sel.modify('extend', 'backward', 'lineboundary');
-                sel.modify('extend', 'forward', 'lineboundary');
-                var lineR = sel.getRangeAt(0).cloneRange();
-                sel.removeAllRanges();
-                if (saved) {
-                    sel.addRange(saved);
-                }
-                if (boundary.contains(lineR.startContainer)) {
-                    return lineR;
-                }
-            } catch (e) {
-                sel.removeAllRanges();
-                if (saved) {
-                    sel.addRange(saved);
-                }
+        if (clientY < box.top || clientY > box.bottom || clientX < box.left || clientX > box.right) {
+            return null;
+        }
+        var x = Math.min(Math.max(clientX, box.left + 2), box.right - 2);
+        var y = Math.min(Math.max(clientY, box.top + 1), box.bottom - 1);
+        var range = caretRangeFromClient(x, y);
+        if (!range || !target.contains(range.startContainer)) {
+            return null;
+        }
+        var lineH = lineHeightPxFromRange(range, target);
+        if (!(lineH > 4)) {
+            lineH = 22;
+        }
+        var rects = range.getClientRects();
+        var rect = rects && rects.length ? rects[0] : range.getBoundingClientRect();
+        var top;
+        if (rect && rect.height >= lineH * 0.55 && rect.height <= lineH * 1.45) {
+            top = rect.top;
+        } else {
+            var origin = readingRulerBlockTop(readingRulerElement(range) || target, target);
+            var idx = Math.floor((y - origin) / lineH);
+            if (idx < 0) {
+                idx = 0;
             }
+            top = origin + idx * lineH;
         }
-        return expandRangeToLineSimple(range);
+        if (top < box.top) {
+            top = box.top;
+        }
+        if (top + lineH > box.bottom) {
+            top = Math.max(box.top, box.bottom - lineH);
+        }
+        return {
+            lineH: lineH,
+            lineTop: top,
+            pad: Math.max(10, Math.round(lineH * 0.72)),
+            left: box.left,
+            width: box.width
+        };
     }
 
-    var TSL_RULER_HIGHLIGHT_ID = 'tsl-reading-ruler-line';
-    var tslRulerHighlightStyleEl = null;
-
-    function readingRulerHighlightSupported() {
-        return typeof CSS !== 'undefined'
-            && CSS.highlights
-            && typeof Highlight !== 'undefined';
-    }
-
-    function clearReadingRulerHighlight() {
-        if (readingRulerHighlightSupported()) {
-            CSS.highlights.delete(TSL_RULER_HIGHLIGHT_ID);
-        }
-    }
-
-    function setReadingRulerHighlight(lineRange) {
-        if (!readingRulerHighlightSupported() || !lineRange) {
-            return;
-        }
-        try {
-            CSS.highlights.set(TSL_RULER_HIGHLIGHT_ID, new Highlight(lineRange));
-        } catch (e) {
-            CSS.highlights.delete(TSL_RULER_HIGHLIGHT_ID);
-        }
-    }
-
-    function syncReadingRulerHighlightCss(root) {
-        if (!readingRulerHighlightSupported() || !root) {
-            return;
-        }
-        if (!tslRulerHighlightStyleEl) {
-            tslRulerHighlightStyleEl = document.createElement('style');
-            tslRulerHighlightStyleEl.setAttribute('data-tsl-ruler-highlight-style', '');
-            document.head.appendChild(tslRulerHighlightStyleEl);
-        }
-        var theme = root.getAttribute('data-tsl-reader-theme') || 'light';
-        var high = root.getAttribute('data-tsl-reader-contrast') === 'high';
-        var color = '#000000';
-        var shadow = '0 0 1px #fff, 0 0 10px rgba(255,255,255,0.95), 0 1px 2px rgba(255,255,255,0.85)';
-        if (high || theme === 'dark') {
-            color = '#ffffff';
-            shadow = '0 0 2px #000, 0 0 12px rgba(255,255,255,0.7), 0 1px 3px #000';
-        }
-        if (high) {
-            shadow = '0 0 2px #000, 0 0 14px #fff, 0 0 3px #000';
-        }
-        tslRulerHighlightStyleEl.textContent = '::highlight(' + TSL_RULER_HIGHLIGHT_ID + '){'
-            + 'color:' + color + ';'
-            + 'text-shadow:' + shadow + ';'
-            + 'background:transparent;}';
-    }
-
-    function readingRulerLineKey(lineRange) {
-        if (!lineRange) {
-            return '';
-        }
-        return lineRange.startContainer + ':' + lineRange.startOffset + ':'
-            + lineRange.endContainer + ':' + lineRange.endOffset;
-    }
-
-    function clearReadingRulerFocus(scope) {
-        clearReadingRulerHighlight();
+    /** Drop spans left by the old ruler so they cannot keep shifting lines. */
+    function unwrapReadingRulerSpans(scope) {
         if (!scope || !scope.querySelectorAll) {
             return;
         }
@@ -6310,85 +6371,6 @@
         });
     }
 
-    function applyReadingRulerLineStyle(lineRange, boundary) {
-        if (!lineRange || lineRange.collapsed) {
-            return;
-        }
-        if (readingRulerHighlightSupported()) {
-            setReadingRulerHighlight(lineRange);
-            return;
-        }
-        wrapLineWithReadingRulerFocus(lineRange, boundary);
-    }
-
-    function wrapLineWithReadingRulerFocus(lineRange, boundary) {
-        if (!lineRange || lineRange.collapsed) {
-            return null;
-        }
-        var node = lineRange.startContainer;
-        if (node && node.nodeType === 3) {
-            node = node.parentElement;
-        }
-        while (node && node !== boundary) {
-            if (node.nodeType === 1
-                && (node.closest('pre, code, .tsl-block--code, .studio-lean-code'))) {
-                return null;
-            }
-            node = node.parentElement;
-        }
-        var span = document.createElement('span');
-        span.className = 'tsl-reading-ruler-line';
-        try {
-            lineRange.surroundContents(span);
-        } catch (e) {
-            var frag = lineRange.extractContents();
-            span.appendChild(frag);
-            lineRange.insertNode(span);
-        }
-        return span;
-    }
-
-    function readingRulerAtClient(root, clientX, clientY) {
-        var target = readingRulerTargetAt(root, clientX, clientY);
-        if (!target) {
-            return null;
-        }
-        var box = target.getBoundingClientRect();
-        if (clientY < box.top - 2 || clientY > box.bottom + 2) {
-            return null;
-        }
-        var x = Math.min(Math.max(clientX, box.left + 6), box.right - 6);
-        var y = Math.min(Math.max(clientY, box.top + 6), box.bottom - 6);
-        var range = caretRangeFromClient(x, y);
-        if (!range || !target.contains(range.startContainer)) {
-            return null;
-        }
-        var lineRange = lineRangeFromCaret(range, target);
-        if (!lineRange) {
-            return null;
-        }
-        var lineRect = lineRange.getBoundingClientRect();
-        if (!lineRect.height) {
-            lineRect = lineRange.getClientRects()[0] || lineRect;
-        }
-        if (!lineRect || !lineRect.height) {
-            return null;
-        }
-        var lineH = lineHeightPxFromRange(lineRange, target);
-        var focusTop = lineRect.top + Math.max(0, (lineRect.height - lineH) / 2);
-        return {
-            lineRange: lineRange,
-            lineH: lineH,
-            boundary: target,
-            frame: {
-                top: focusTop - lineH,
-                left: box.left,
-                width: box.width,
-                height: lineH * 3
-            }
-        };
-    }
-
     function syncReadingRuler(root) {
         if (!root) {
             return;
@@ -6397,63 +6379,101 @@
             root._tslRulerCleanup();
             root._tslRulerCleanup = null;
         }
+        unwrapReadingRulerSpans(root);
         var active = !!getReadingPrefs().readingRuler;
         if (!active) {
             root.removeAttribute('data-tsl-reading-ruler');
-            clearReadingRulerFocus(root);
             return;
         }
         root.setAttribute('data-tsl-reading-ruler', '1');
-        syncReadingRulerHighlightCss(root);
-        var band = document.createElement('div');
-        band.className = 'tsl-reading-ruler-band';
-        band.hidden = true;
-        band.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(band);
-        var lastLineKey = '';
+        var ruler = document.createElement('div');
+        ruler.className = 'tsl-reading-ruler';
+        ruler.hidden = true;
+        ruler.style.pointerEvents = 'none';
+        ruler.setAttribute('aria-hidden', 'true');
+        ruler.setAttribute('data-tsl-reader-theme', root.getAttribute('data-tsl-reader-theme') || 'light');
+        ruler.setAttribute('data-tsl-reader-contrast', root.getAttribute('data-tsl-reader-contrast') || 'normal');
+        var slot = document.createElement('div');
+        slot.className = 'tsl-reading-ruler-slot';
+        slot.style.pointerEvents = 'none';
+        var linebar = document.createElement('div');
+        linebar.className = 'tsl-reading-ruler-linebar';
+        linebar.style.pointerEvents = 'none';
+        slot.appendChild(linebar);
+        ruler.appendChild(slot);
+        document.body.appendChild(ruler);
+        var lastKey = '';
+        var lastTop = null;
+        var lastX = 0;
+        var lastY = 0;
+        var hasPoint = false;
 
-        function placeBand(hit) {
-            if (!hit || !hit.frame || hit.frame.width < 8) {
-                clearReadingRulerFocus(root);
-                lastLineKey = '';
-                band.hidden = true;
+        function hideRuler() {
+            ruler.hidden = true;
+            lastKey = '';
+            lastTop = null;
+        }
+
+        function placeRuler(hit) {
+            if (!hit || hit.width < 8) {
+                hideRuler();
                 return;
             }
-            var lineKey = readingRulerLineKey(hit.lineRange);
-            if (lineKey !== lastLineKey) {
-                clearReadingRulerFocus(root);
-                applyReadingRulerLineStyle(hit.lineRange, hit.boundary);
-                lastLineKey = lineKey;
+            var top = Math.round(hit.lineTop);
+            if (lastTop != null && Math.abs(top - lastTop) < hit.lineH * 0.45) {
+                top = lastTop;
+            } else {
+                lastTop = top;
             }
-            band.hidden = false;
-            band.style.setProperty('--tsl-ruler-line-h', hit.lineH + 'px');
-            band.style.top = Math.round(hit.frame.top) + 'px';
-            band.style.left = Math.round(hit.frame.left) + 'px';
-            band.style.width = Math.round(hit.frame.width) + 'px';
-            band.style.height = Math.round(hit.lineH * 3) + 'px';
+            var key = top + ':' + Math.round(hit.lineH) + ':' + Math.round(hit.left) + ':' + Math.round(hit.width);
+            if (key === lastKey && !ruler.hidden) {
+                return;
+            }
+            lastKey = key;
+            var pad = hit.pad;
+            ruler.setAttribute('data-tsl-reader-theme', root.getAttribute('data-tsl-reader-theme') || 'light');
+            ruler.setAttribute('data-tsl-reader-contrast', root.getAttribute('data-tsl-reader-contrast') || 'normal');
+            ruler.hidden = false;
+            slot.style.top = Math.round(top - pad) + 'px';
+            slot.style.left = Math.round(hit.left) + 'px';
+            slot.style.width = Math.round(hit.width) + 'px';
+            slot.style.height = (Math.round(hit.lineH) + pad * 2) + 'px';
+            slot.style.setProperty('--tsl-ruler-pad', pad + 'px');
+            linebar.style.top = pad + 'px';
+            linebar.style.height = Math.round(hit.lineH) + 'px';
         }
 
         function onPointer(ev) {
             if (!getReadingPrefs().readingRuler) {
                 return;
             }
-            placeBand(readingRulerAtClient(root, ev.clientX, ev.clientY));
+            lastX = ev.clientX;
+            lastY = ev.clientY;
+            hasPoint = true;
+            placeRuler(readingRulerAtClient(root, lastX, lastY));
         }
 
-        var moveHost = root.querySelector('.tsl-pager-viewport') || root;
-        moveHost.addEventListener('pointermove', onPointer, { passive: true });
-        moveHost.addEventListener('pointerdown', onPointer, { passive: true });
+        function onScroll() {
+            if (!hasPoint || !getReadingPrefs().readingRuler) {
+                return;
+            }
+            placeRuler(readingRulerAtClient(root, lastX, lastY));
+        }
+
+        window.addEventListener('pointermove', onPointer, { passive: true, capture: true });
+        window.addEventListener('pointerdown', onPointer, { passive: true, capture: true });
+        window.addEventListener('scroll', onScroll, true);
         root._tslRulerClearBand = function () {
-            clearReadingRulerFocus(root);
-            lastLineKey = '';
-            band.hidden = true;
+            hasPoint = false;
+            hideRuler();
         };
         root._tslRulerCleanup = function () {
-            moveHost.removeEventListener('pointermove', onPointer);
-            moveHost.removeEventListener('pointerdown', onPointer);
-            clearReadingRulerFocus(root);
-            if (band.parentNode) {
-                band.parentNode.removeChild(band);
+            window.removeEventListener('pointermove', onPointer, true);
+            window.removeEventListener('pointerdown', onPointer, true);
+            window.removeEventListener('scroll', onScroll, true);
+            unwrapReadingRulerSpans(root);
+            if (ruler.parentNode) {
+                ruler.parentNode.removeChild(ruler);
             }
             root._tslRulerClearBand = null;
         };
@@ -6562,9 +6582,6 @@
         root.toggleAttribute('data-tsl-book-style', !!p.bookStyle);
         root.setAttribute('data-tsl-page-turn', p.pageTurn || 'off');
         syncReadingRuler(root);
-        if (getReadingPrefs().readingRuler) {
-            syncReadingRulerHighlightCss(root);
-        }
         if (layout === 'pages' && typeof root._tslPagerRefresh === 'function') {
             root._tslPagerRefresh();
         }
@@ -10071,6 +10088,7 @@
                 var img = document.createElement('img');
                 img.src = b.src;
                 img.alt = b.caption || '';
+                applyIntrinsicImageBox(img, b.src);
                 fig.appendChild(img);
             }
             if (b.caption) {
@@ -10088,6 +10106,7 @@
                 var coloImg = document.createElement('img');
                 coloImg.src = b.src;
                 coloImg.alt = '';
+                applyIntrinsicImageBox(coloImg, b.src);
                 coloFig.appendChild(coloImg);
             }
             stampBlockMeta(coloFig, b);
@@ -11443,9 +11462,6 @@
         }
         if (layout === 'scroll' && shell) {
             syncReadingRuler(shell);
-            if (getReadingPrefs().readingRuler) {
-                syncReadingRulerHighlightCss(shell);
-            }
             if (typeof requestAnimationFrame === 'function') {
                 requestAnimationFrame(function () {
                     syncScrollTableColumnWidths(shell);
