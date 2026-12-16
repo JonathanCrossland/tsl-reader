@@ -2596,6 +2596,17 @@
             + d + '"/></svg></span>';
     }
 
+    /** Compact pager tap zones must not steal clicks from expand targets and other controls. */
+    function isPagerTurnSuppressedTarget(el) {
+        if (!el || !el.closest) {
+            return false;
+        }
+        if (el.closest('img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code]')) {
+            return true;
+        }
+        return !!el.closest('a, button, input, textarea, select, [contenteditable="true"], .tsl-expand');
+    }
+
     function attachPagePager(root, pagesEl) {
         var state = {
             index: 0,
@@ -3057,14 +3068,23 @@
             return rel < margin || rel > 1 - margin;
         }
 
+        function syncCompactPagerArrow(btn, compact) {
+            if (compact && document.activeElement === btn) {
+                btn.blur();
+            }
+            btn.hidden = compact;
+            btn.tabIndex = compact ? -1 : 0;
+            if (compact) {
+                btn.setAttribute('aria-hidden', 'true');
+            } else {
+                btn.removeAttribute('aria-hidden');
+            }
+        }
+
         function syncCompactPagerChrome() {
             var compact = tslCompactPagerHost();
-            prevBtn.hidden = compact;
-            nextBtn.hidden = compact;
-            prevBtn.tabIndex = compact ? -1 : 0;
-            nextBtn.tabIndex = compact ? -1 : 0;
-            prevBtn.setAttribute('aria-hidden', compact ? 'true' : 'false');
-            nextBtn.setAttribute('aria-hidden', compact ? 'true' : 'false');
+            syncCompactPagerArrow(prevBtn, compact);
+            syncCompactPagerArrow(nextBtn, compact);
         }
 
         function syncMobileCarousel(steps) {
@@ -3954,6 +3974,7 @@
         (function attachMobileSwipe() {
             var touchStartX = 0;
             var touchStartY = 0;
+            var touchStartTarget = null;
             var lastTouchTurnAt = 0;
             viewport.addEventListener('touchstart', function (e) {
                 if (!tslCompactPagerHost() || !e.touches || !e.touches.length) {
@@ -3961,9 +3982,13 @@
                 }
                 touchStartX = e.touches[0].clientX;
                 touchStartY = e.touches[0].clientY;
+                touchStartTarget = e.target;
             }, { passive: true });
             viewport.addEventListener('touchend', function (e) {
                 if (!tslCompactPagerHost() || !e.changedTouches || !e.changedTouches.length) {
+                    return;
+                }
+                if (isPagerTurnSuppressedTarget(e.target) || isPagerTurnSuppressedTarget(touchStartTarget)) {
                     return;
                 }
                 var dx = e.changedTouches[0].clientX - touchStartX;
@@ -3978,9 +4003,6 @@
                     } else {
                         go(-1);
                     }
-                    return;
-                }
-                if (e.target.closest && e.target.closest('a, button, input, textarea, select, [contenteditable="true"]')) {
                     return;
                 }
                 var rect = viewport.getBoundingClientRect();
@@ -4000,7 +4022,7 @@
                 if (Date.now() - lastTouchTurnAt < 450) {
                     return;
                 }
-                if (e.target.closest && e.target.closest('a, button, input, textarea, select, [contenteditable="true"]')) {
+                if (isPagerTurnSuppressedTarget(e.target)) {
                     return;
                 }
                 compactPagerTurnFromPointer(e.clientX);
@@ -8309,18 +8331,21 @@
             var img = e.target.closest('img[data-tsl-expand-image]');
             if (img && root.contains(img)) {
                 e.preventDefault();
+                e.stopPropagation();
                 openTslExpandImage(ovl, img.closest('figure'));
                 return;
             }
             var table = e.target.closest('table[data-tsl-expand-table]');
             if (table && root.contains(table)) {
                 e.preventDefault();
+                e.stopPropagation();
                 openTslExpandTable(root, ovl, table);
                 return;
             }
             var codePre = e.target.closest('pre[data-tsl-expand-code]');
             if (codePre && root.contains(codePre)) {
                 e.preventDefault();
+                e.stopPropagation();
                 openTslExpandCode(ovl, codePre);
             }
         });

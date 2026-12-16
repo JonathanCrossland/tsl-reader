@@ -1566,6 +1566,12 @@ label.tsl-lab-iconbtn {
     text-align: left;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
     pointer-events: none;
+    opacity: 1;
+    transition: opacity 1.5s ease;
+}
+
+.tsl-lab-restore-notice.is-fading-out {
+    opacity: 0;
 }
 
 .tsl-lab-restore-notice[hidden] {
@@ -1581,5 +1587,11 @@ html[data-tsl-reader-theme="dark"] .tsl-lab-restore-notice {
         width: min(12.5rem, 72vw);
         font-size: 0.72rem;
         transform: translateY(calc(-100% - 1.85rem));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tsl-lab-restore-notice {
+        transition: none;
     }
 }
