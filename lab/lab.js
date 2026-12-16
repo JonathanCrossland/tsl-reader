@@ -1316,6 +1316,10 @@
             setContentsOpen(contentsPanel && contentsPanel.hidden);
         });
     }
+    document.addEventListener('tsl:show-contents', function () {
+        setLabPanelOpen(false);
+        setContentsOpen(true);
+    });
     if (contentsClose) {
         contentsClose.addEventListener('click', function () {
             setContentsOpen(false);

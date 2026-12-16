@@ -3214,8 +3214,8 @@
             if (!steps.length) {
                 clearActive();
                 status.textContent = '';
-                prevBtn.disabled = true;
-                nextBtn.disabled = true;
+                setArrowAtEnd(prevBtn, true);
+                setArrowAtEnd(nextBtn, true);
                 return;
             }
 
@@ -3238,8 +3238,8 @@
             rememberActiveFromStep(current);
             syncCoverRotateBtn();
 
-            prevBtn.disabled = state.index <= 0;
-            nextBtn.disabled = state.index >= steps.length - 1;
+            setArrowAtEnd(prevBtn, state.index <= 0);
+            setArrowAtEnd(nextBtn, state.index >= steps.length - 1);
             status.textContent = (view === 'spread' ? 'Spread ' : 'Page ')
                 + (state.index + 1)
                 + (root.hasAttribute('data-tsl-paginating')
@@ -3660,8 +3660,272 @@
             return goToIndex(i, opts);
         }
 
-        prevBtn.addEventListener('click', function () { go(-1); });
-        nextBtn.addEventListener('click', function () { go(1); });
+        function setArrowAtEnd(btn, atEnd) {
+            btn.disabled = false;
+            btn.classList.toggle('is-at-end', !!atEnd);
+            btn.setAttribute('aria-disabled', atEnd ? 'true' : 'false');
+        }
+
+        function chapterEntries() {
+            var selectors = ['.tsl-pages h2', '.tsl-pages h1'];
+            var s;
+            for (s = 0; s < selectors.length; s += 1) {
+                var list = [];
+                root.querySelectorAll(selectors[s]).forEach(function (heading) {
+                    if (heading.closest('.tsl-toc, .studio-lean-toc, .tsl-measure-page, [data-tsl-block-type="toc"]')) {
+                        return;
+                    }
+                    if (!(heading.textContent || '').replace(/\s+/g, ' ').trim()) {
+                        return;
+                    }
+                    var step = stepForElement(heading);
+                    if (step < 0) {
+                        return;
+                    }
+                    if (list.length && list[list.length - 1].step === step) {
+                        return;
+                    }
+                    list.push({ step: step, el: heading });
+                });
+                if (list.length) {
+                    return list;
+                }
+            }
+            return [];
+        }
+
+        function chapterCursor(list) {
+            var current = -1;
+            var i;
+            for (i = 0; i < list.length; i += 1) {
+                if (list[i].step <= state.index) {
+                    current = i;
+                }
+            }
+            return current;
+        }
+
+        function showContentsPanel() {
+            document.dispatchEvent(new CustomEvent('tsl:show-contents', { bubbles: true }));
+        }
+
+        function runPagerMenuAction(action) {
+            var list = chapterEntries();
+            var current = chapterCursor(list);
+            if (action === 'chapter-start' && current >= 0) {
+                goToIndex(list[current].step, { animate: true });
+                return;
+            }
+            if (action === 'chapter-prev' && current > 0) {
+                goToIndex(list[current - 1].step, { animate: true });
+                return;
+            }
+            if (action === 'chapter-next') {
+                var next = current < 0 ? 0 : current + 1;
+                if (next >= 0 && next < list.length) {
+                    goToIndex(list[next].step, { animate: true });
+                }
+                return;
+            }
+            if (action === 'contents') {
+                showContentsPanel();
+            }
+        }
+
+        function headingInView(el) {
+            if (!el || !el.getBoundingClientRect) {
+                return false;
+            }
+            var rect = el.getBoundingClientRect();
+            if (rect.width < 1 || rect.height < 1) {
+                return false;
+            }
+            var bounds = viewport.getBoundingClientRect();
+            var top = Math.max(rect.top, bounds.top);
+            var bottom = Math.min(rect.bottom, bounds.bottom);
+            return bottom - top > 8;
+        }
+
+        function syncPagerMenu(menu) {
+            var list = chapterEntries();
+            var current = chapterCursor(list);
+            var startSeen = current >= 0
+                && list[current].step === state.index
+                && headingInView(list[current].el);
+            menu.querySelectorAll('[data-tsl-pager-menu-action]').forEach(function (item) {
+                var action = item.getAttribute('data-tsl-pager-menu-action');
+                var off = false;
+                if (action === 'chapter-start') {
+                    off = current < 0 || startSeen;
+                } else if (action === 'chapter-prev') {
+                    off = current <= 0;
+                } else if (action === 'chapter-next') {
+                    off = current < 0 ? !list.length : current >= list.length - 1;
+                }
+                item.disabled = off;
+            });
+        }
+
+        function closePagerMenus() {
+            pager.querySelectorAll('[data-tsl-pager-menu]').forEach(function (menu) {
+                menu.hidden = true;
+            });
+        }
+
+        function openPagerMenu(menu) {
+            closePagerMenus();
+            syncPagerMenu(menu);
+            menu.hidden = false;
+        }
+
+        var pagerHoldMs = 480;
+        var pagerHoldTimer = 0;
+        var pagerHoldOpened = false;
+        var suppressPagerClick = false;
+
+        function menuItemAt(x, y) {
+            var el = document.elementFromPoint(x, y);
+            if (!el || !el.closest) {
+                return null;
+            }
+            return el.closest('.tsl-pager-menu-item');
+        }
+
+        function armMenuItem(item) {
+            pager.querySelectorAll('.tsl-pager-menu-item.is-armed').forEach(function (armed) {
+                if (armed !== item) {
+                    armed.classList.remove('is-armed');
+                }
+            });
+            if (item && !item.disabled) {
+                item.classList.add('is-armed');
+            }
+        }
+
+        function clearArmedMenuItems() {
+            pager.querySelectorAll('.tsl-pager-menu-item.is-armed').forEach(function (armed) {
+                armed.classList.remove('is-armed');
+            });
+        }
+
+        function bindPagerHold(btn, menu) {
+            function cancelHold() {
+                if (pagerHoldTimer) {
+                    window.clearTimeout(pagerHoldTimer);
+                    pagerHoldTimer = 0;
+                }
+            }
+            btn.addEventListener('pointerdown', function (ev) {
+                if (ev.button != null && ev.button !== 0) {
+                    return;
+                }
+                pagerHoldOpened = false;
+                cancelHold();
+                if (btn.setPointerCapture) {
+                    try {
+                        btn.setPointerCapture(ev.pointerId);
+                    } catch (err) {
+                        /* capture is optional; move and release still use the document */
+                    }
+                }
+                pagerHoldTimer = window.setTimeout(function () {
+                    pagerHoldTimer = 0;
+                    pagerHoldOpened = true;
+                    openPagerMenu(menu);
+                }, pagerHoldMs);
+            });
+            btn.addEventListener('pointermove', function (ev) {
+                if (!pagerHoldOpened) {
+                    return;
+                }
+                armMenuItem(menuItemAt(ev.clientX, ev.clientY));
+            });
+            btn.addEventListener('pointerup', function (ev) {
+                cancelHold();
+                if (!pagerHoldOpened) {
+                    return;
+                }
+                var item = menuItemAt(ev.clientX, ev.clientY);
+                suppressPagerClick = true;
+                pagerHoldOpened = false;
+                clearArmedMenuItems();
+                closePagerMenus();
+                if (item && !item.disabled) {
+                    runPagerMenuAction(item.getAttribute('data-tsl-pager-menu-action'));
+                }
+            });
+            btn.addEventListener('pointercancel', function () {
+                cancelHold();
+                if (pagerHoldOpened) {
+                    suppressPagerClick = true;
+                    pagerHoldOpened = false;
+                    clearArmedMenuItems();
+                    closePagerMenus();
+                }
+            });
+            btn.addEventListener('contextmenu', function (ev) {
+                ev.preventDefault();
+            });
+            btn.addEventListener('click', function (ev) {
+                if (suppressPagerClick || pagerHoldOpened) {
+                    suppressPagerClick = false;
+                    pagerHoldOpened = false;
+                    ev.preventDefault();
+                    return;
+                }
+                if (btn.getAttribute('aria-disabled') === 'true') {
+                    return;
+                }
+                closePagerMenus();
+                go(btn === prevBtn ? -1 : 1);
+            });
+        }
+
+        function buildPagerMenu(side, actions) {
+            var menu = document.createElement('div');
+            menu.className = 'tsl-pager-menu';
+            menu.setAttribute('data-tsl-pager-menu', side);
+            menu.setAttribute('role', 'menu');
+            menu.hidden = true;
+            actions.forEach(function (action) {
+                var item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'tsl-pager-menu-item';
+                item.setAttribute('role', 'menuitem');
+                item.setAttribute('data-tsl-pager-menu-action', action.id);
+                item.textContent = action.label;
+                item.addEventListener('click', function () {
+                    runPagerMenuAction(action.id);
+                    closePagerMenus();
+                });
+                menu.appendChild(item);
+            });
+            pager.appendChild(menu);
+            return menu;
+        }
+
+        var prevMenu = buildPagerMenu('prev', [
+            { id: 'chapter-start', label: 'Start of Chapter' },
+            { id: 'chapter-prev', label: 'Previous Chapter' },
+            { id: 'contents', label: 'Contents' }
+        ]);
+        var nextMenu = buildPagerMenu('next', [
+            { id: 'chapter-next', label: 'Next Chapter' },
+            { id: 'contents', label: 'Contents' }
+        ]);
+        bindPagerHold(prevBtn, prevMenu);
+        bindPagerHold(nextBtn, nextMenu);
+        document.addEventListener('pointerdown', function (ev) {
+            if (ev.target.closest && ev.target.closest('[data-tsl-pager-menu], .tsl-pager-arrow')) {
+                return;
+            }
+            closePagerMenus();
+        });
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Escape') {
+                closePagerMenus();
+            }
+        });
 
         (function attachMobileSwipe() {
             var touchStartX = 0;
