@@ -54,17 +54,101 @@
     ];
     /** Same style presets as the Studio editor (block-editor.js STYLE_PRESETS). */
     var STYLE_PRESETS = [
-        { id: 'fiction-manuscript', label: 'Fiction Manuscript (Agent Standard)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false },
-        { id: 'manuscript-novel', label: 'Manuscript (Novel)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false },
-        { id: 'manuscript-short-story', label: 'Manuscript (Short Story)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false },
-        { id: 'manuscript-poem', label: 'Manuscript (Poem)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false },
-        { id: 'script', label: 'Script', fontId: 'courier', sizePt: 12, lineHeight: 1.15, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false },
-        { id: 'stage', label: 'Stage', fontId: 'courier', sizePt: 12, lineHeight: 1.25, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false },
-        { id: 'sci-fi-retro', label: 'Sci-Fi Retro', fontId: 'sans', sizePt: 11, lineHeight: 1.35, paragraphAlign: 'justify', paragraphIndentIn: 0, paragraphSpacingPt: 4, hyphenation: true },
-        { id: 'sci-fi-modern', label: 'Sci-Fi Modern', fontId: 'sans', sizePt: 10.5, lineHeight: 1.45, paragraphAlign: 'left', paragraphIndentIn: 0.2, paragraphSpacingPt: 0, hyphenation: true },
-        { id: 'crime-thriller', label: 'Crime / Thriller', fontId: 'garamond', sizePt: 11, lineHeight: 1.5, paragraphAlign: 'justify', paragraphIndentIn: 0.3, paragraphSpacingPt: 0, hyphenation: true },
-        { id: 'academic', label: 'Academic', fontId: 'times', sizePt: 12, lineHeight: 1.5, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 6, hyphenation: true }
+        { id: 'fiction-manuscript', label: 'Fiction Manuscript (Agent Standard)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false, quoteStyle: 'straight' },
+        { id: 'manuscript-novel', label: 'Manuscript (Novel)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false, quoteStyle: 'straight' },
+        { id: 'manuscript-short-story', label: 'Manuscript (Short Story)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0.5, paragraphSpacingPt: 0, hyphenation: false, quoteStyle: 'straight' },
+        { id: 'manuscript-poem', label: 'Manuscript (Poem)', fontId: 'courier', sizePt: 12, lineHeight: 2, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false, quoteStyle: 'straight' },
+        { id: 'script', label: 'Script', fontId: 'courier', sizePt: 12, lineHeight: 1.15, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false, quoteStyle: 'straight' },
+        { id: 'stage', label: 'Stage', fontId: 'courier', sizePt: 12, lineHeight: 1.25, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 0, hyphenation: false, quoteStyle: 'straight' },
+        { id: 'sci-fi-retro', label: 'Sci-Fi Retro', fontId: 'sans', sizePt: 11, lineHeight: 1.35, paragraphAlign: 'justify', paragraphIndentIn: 0, paragraphSpacingPt: 4, hyphenation: true, quoteStyle: 'curly' },
+        { id: 'sci-fi-modern', label: 'Sci-Fi Modern', fontId: 'sans', sizePt: 10.5, lineHeight: 1.45, paragraphAlign: 'left', paragraphIndentIn: 0.2, paragraphSpacingPt: 0, hyphenation: true, quoteStyle: 'curly' },
+        { id: 'crime-thriller', label: 'Crime / Thriller', fontId: 'garamond', sizePt: 11, lineHeight: 1.5, paragraphAlign: 'justify', paragraphIndentIn: 0.3, paragraphSpacingPt: 0, hyphenation: true, quoteStyle: 'curly' },
+        { id: 'academic', label: 'Academic', fontId: 'times', sizePt: 12, lineHeight: 1.5, paragraphAlign: 'left', paragraphIndentIn: 0, paragraphSpacingPt: 6, hyphenation: true, quoteStyle: 'curly' }
     ];
+    var STRAIGHT_QUOTE_PRESETS = {
+        'fiction-manuscript': 1, 'manuscript-novel': 1, 'manuscript-short-story': 1, 'manuscript-poem': 1, script: 1, stage: 1
+    };
+
+    function quoteStyleForPresetId(presetId) {
+        return STRAIGHT_QUOTE_PRESETS[presetId] ? 'straight' : 'curly';
+    }
+
+    function quoteLocaleFromHeader(header) {
+        var page = header && header.page ? header.page : {};
+        var id = page.formatId != null ? String(page.formatId) : '';
+        return id.indexOf('uk-') === 0 ? 'uk' : 'us';
+    }
+
+    function quoteStyleFromHeader(header) {
+        var ty = header && header.typography ? header.typography : {};
+        if (ty.quoteStyle === 'straight' || ty.quoteStyle === 'curly') {
+            return ty.quoteStyle;
+        }
+        return quoteStyleForPresetId(ty.presetId || '');
+    }
+
+    function quoteIsApostrophe(text, i) {
+        var c = text[i];
+        if (c !== "'" && c !== '\u2019') {
+            return false;
+        }
+        var prev = i > 0 ? text[i - 1] : '';
+        var next = i < text.length - 1 ? text[i + 1] : '';
+        return /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next);
+    }
+
+    function quotesToStraight(text) {
+        return String(text || '')
+            .replace(/[\u201C\u201D]/g, '"')
+            .replace(/[\u2018\u2019]/g, "'");
+    }
+
+    function quotesToggleDelim(text, openChar, closeChar, delim) {
+        var opening = true;
+        var out = '';
+        var s = String(text || '');
+        var i;
+        for (i = 0; i < s.length; i += 1) {
+            var c = s[i];
+            if (c !== delim) {
+                out += c;
+                continue;
+            }
+            if (delim === "'" && quoteIsApostrophe(s, i)) {
+                out += '\u2019';
+                continue;
+            }
+            out += opening ? openChar : closeChar;
+            opening = !opening;
+        }
+        return out;
+    }
+
+    function quotesToCurly(text, locale) {
+        var s = quotesToStraight(text);
+        if (locale === 'uk') {
+            s = quotesToggleDelim(s, '\u2018', '\u2019', "'");
+            s = quotesToggleDelim(s, '\u201C', '\u201D', '"');
+        } else {
+            s = quotesToggleDelim(s, '\u201C', '\u201D', '"');
+            s = quotesToggleDelim(s, '\u2018', '\u2019', "'");
+        }
+        return s;
+    }
+
+    function formatQuotesForReader(text, header) {
+        if (text == null || text === '') {
+            return text;
+        }
+        if (/<[a-z][\s>]/i.test(String(text))) {
+            return text;
+        }
+        var style = quoteStyleFromHeader(header);
+        if (style === 'straight') {
+            return quotesToStraight(text);
+        }
+        return quotesToCurly(text, quoteLocaleFromHeader(header));
+    }
     var DOC_STYLE_KEY = 'tsl-reader:doc-style';
     var SETTING_KEYS = {
         theme: 1, startPage: 1, pageOffsetStart: 1, pageFormat: 1, typography: 1,
@@ -2327,6 +2411,159 @@
         return { prepare: prepare, finish: finish };
     }
 
+    /** Intrinsic pixel box for a flow image, keyed by src. SVG data URIs resolve immediately. */
+    var tslImageBoxBySrc = {};
+
+    function tslRememberImageBox(src, w, h) {
+        w = Number(w);
+        h = Number(h);
+        if (!src || !(w > 0) || !(h > 0)) {
+            return;
+        }
+        tslImageBoxBySrc[src] = { w: w, h: h };
+    }
+
+    function tslSvgBoxFromXml(xml) {
+        if (!xml) {
+            return null;
+        }
+        var vb = /viewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+([-\d.]+)\s+([-\d.]+)/i.exec(xml);
+        if (vb) {
+            var vw = parseFloat(vb[1]);
+            var vh = parseFloat(vb[2]);
+            if (vw > 0 && vh > 0) {
+                return { w: vw, h: vh };
+            }
+        }
+        var wm = /\bwidth\s*=\s*["']\s*([\d.]+)/i.exec(xml);
+        var hm = /\bheight\s*=\s*["']\s*([\d.]+)/i.exec(xml);
+        if (wm && hm) {
+            var aw = parseFloat(wm[1]);
+            var ah = parseFloat(hm[1]);
+            if (aw > 0 && ah > 0) {
+                return { w: aw, h: ah };
+            }
+        }
+        return null;
+    }
+
+    function tslBoxFromSrcSync(src) {
+        if (!src) {
+            return null;
+        }
+        if (tslImageBoxBySrc[src]) {
+            return tslImageBoxBySrc[src];
+        }
+        if (src.indexOf('data:image/svg+xml') !== 0) {
+            return null;
+        }
+        var comma = src.indexOf(',');
+        if (comma < 0) {
+            return null;
+        }
+        var payload = src.slice(comma + 1);
+        var xml = '';
+        try {
+            if (src.indexOf(';base64') !== -1 && src.indexOf(';base64') < comma) {
+                xml = atob(payload);
+            } else {
+                xml = decodeURIComponent(payload);
+            }
+        } catch (err) {
+            return null;
+        }
+        var box = tslSvgBoxFromXml(xml);
+        if (box) {
+            tslRememberImageBox(src, box.w, box.h);
+        }
+        return tslImageBoxBySrc[src] || null;
+    }
+
+    /**
+     * Colophon height is the column width times the image aspect ratio.
+     * Set it before pagination measures the row, so an unloaded image cannot collapse to 0.
+     */
+    function lockColophonImageBoxes(container) {
+        if (!container || !container.querySelectorAll) {
+            return;
+        }
+        container.querySelectorAll('figure.tsl-block--colophon img').forEach(function (img) {
+            var src = img.getAttribute('src') || '';
+            var box = tslBoxFromSrcSync(src);
+            if (!box) {
+                return;
+            }
+            var w = img.offsetWidth;
+            if (!(w > 1)) {
+                var fig = img.closest ? img.closest('figure') : null;
+                var host = fig && fig.parentElement;
+                var hostW = host && host.clientWidth ? host.clientWidth : 0;
+                var pct = 40;
+                if (fig) {
+                    var raw = getComputedStyle(fig).getPropertyValue('--tsl-colophon-width');
+                    var n = parseFloat(raw);
+                    if (n > 0) {
+                        pct = n;
+                    }
+                }
+                w = hostW * (pct / 100);
+            }
+            if (!(w > 1)) {
+                return;
+            }
+            img.style.aspectRatio = box.w + ' / ' + box.h;
+            if (img.getAttribute('data-tsl-image-fit') === 'page' && img.style.maxHeight) {
+                return;
+            }
+            img.style.height = Math.ceil(w * (box.h / box.w)) + 'px';
+        });
+    }
+
+    function preloadTslFlowImages(blocks, done) {
+        var pending = 0;
+        var settled = false;
+        var seen = {};
+        function finishOne(src, im) {
+            if (im && im.naturalWidth > 0 && im.naturalHeight > 0) {
+                tslRememberImageBox(src, im.naturalWidth, im.naturalHeight);
+            }
+            pending -= 1;
+            if (pending < 1 && !settled) {
+                settled = true;
+                done();
+            }
+        }
+        (blocks || []).forEach(function (b) {
+            if (!b || (b.type !== 'image' && b.type !== 'colophon') || !b.src || seen[b.src]) {
+                return;
+            }
+            seen[b.src] = true;
+            if (tslBoxFromSrcSync(b.src)) {
+                return;
+            }
+            pending += 1;
+            var im = new Image();
+            var src = b.src;
+            im.onload = function () { finishOne(src, im); };
+            im.onerror = function () { finishOne(src, null); };
+            im.src = src;
+        });
+        if (pending < 1 && !settled) {
+            settled = true;
+            done();
+        }
+    }
+
+    function pagerArrowGlyph(direction) {
+        var d = direction === 'prev'
+            ? 'M14.75 6 9.25 12l5.5 6'
+            : 'M9.25 6 14.75 12l-5.5 6';
+        return '<span class="tsl-pager-glyph" aria-hidden="true">'
+            + '<svg viewBox="0 0 24 24" width="20" height="20" focusable="false">'
+            + '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="'
+            + d + '"/></svg></span>';
+    }
+
     function attachPagePager(root, pagesEl) {
         var state = {
             index: 0,
@@ -2353,7 +2590,7 @@
         prevBtn.type = 'button';
         prevBtn.className = 'tsl-pager-arrow tsl-pager-arrow--prev';
         prevBtn.setAttribute('aria-label', 'Previous page');
-        prevBtn.innerHTML = '<span class="tsl-pager-glyph" aria-hidden="true">&#8249;</span>';
+        prevBtn.innerHTML = pagerArrowGlyph('prev');
 
         var viewport = document.createElement('div');
         viewport.className = 'tsl-pager-viewport';
@@ -2362,7 +2599,7 @@
         nextBtn.type = 'button';
         nextBtn.className = 'tsl-pager-arrow tsl-pager-arrow--next';
         nextBtn.setAttribute('aria-label', 'Next page');
-        nextBtn.innerHTML = '<span class="tsl-pager-glyph" aria-hidden="true">&#8250;</span>';
+        nextBtn.innerHTML = pagerArrowGlyph('next');
 
         var status = document.createElement('p');
         status.className = 'tsl-pager-status';
@@ -3961,6 +4198,7 @@
             if (probe) {
                 fm.stack.appendChild(probe);
             }
+            lockColophonImageBoxes(fm.stack);
             var height = fm.stack.scrollHeight;
             if (probe) {
                 fm.stack.removeChild(probe);
@@ -4321,6 +4559,7 @@
                 shell.stack.appendChild(row);
             }
             layoutMeasureImages(shell.stack);
+            lockColophonImageBoxes(shell.stack);
             return { height: shell.stack.scrollHeight, budget: shell.budget };
         }
 
@@ -4389,7 +4628,8 @@
             }
             ensurePage();
             var row = buildFlowRow(blocksInRow, rowClass);
-            var hasImage = blocksInRow.some(function (b) { return b && (b.type === 'image' || b.type === 'colophon'); });
+            var hasImage = blocksInRow.some(function (b) { return b && b.type === 'image'; });
+            var hasColophon = blocksInRow.some(function (b) { return b && b.type === 'colophon'; });
 
             function prepareImageRowForPage() {
                 if (!hasImage) {
@@ -4399,20 +4639,36 @@
                 constrainImageRowToPage(current, row);
             }
 
-            prepareImageRowForPage();
-            while (!fitsOnPage(current, row)) {
-                if (current.body.childNodes.length) {
-                    current = startPage();
-                    prepareImageRowForPage();
-                } else {
-                    prepareImageRowForPage();
-                    break;
+            /* A colophon keeps its own height. If that height does not fit the room left
+               on this page, it moves to the next page instead of being scaled or clipped. */
+            if (hasColophon && !hasImage) {
+                clearImageRowPageFit(row);
+                while (!fitsOnPage(current, row)) {
+                    if (current.body.childNodes.length) {
+                        current = startPage();
+                        clearImageRowPageFit(row);
+                    } else {
+                        constrainImageRowToPage(current, row);
+                        break;
+                    }
+                }
+            } else {
+                prepareImageRowForPage();
+                while (!fitsOnPage(current, row)) {
+                    if (current.body.childNodes.length) {
+                        current = startPage();
+                        prepareImageRowForPage();
+                    } else {
+                        prepareImageRowForPage();
+                        break;
+                    }
                 }
             }
             if (current) {
                 current.endBlockIndex = bi;
             }
             current.body.appendChild(row);
+            lockColophonImageBoxes(row);
         }
 
         function measureTocNavRowHeight(block, entries, pageByBlockId, side, showTitle) {
@@ -4780,6 +5036,17 @@
             return targetRoot;
         }
 
+        var flowJob = {};
+        mount._tslFlowImagesJob = flowJob;
+        preloadTslFlowImages(blocks, function () {
+            if (mount._tslFlowImagesJob !== flowJob || !root.isConnected) {
+                return;
+            }
+            beginPagedLayout();
+        });
+        return root;
+
+        function beginPagedLayout() {
         if (!tslMountProgressive(mount)) {
             paginateBlocks(null);
             return finishPagination(root, 0);
@@ -4864,6 +5131,7 @@
         }
         setTimeout(continuePagination, 0);
         return root;
+        }
     }
 
     var READER_PREFS_KEY = 'reader:prefs';
@@ -5555,6 +5823,9 @@
             src = preset;
         }
         var fontId = FONTS[src.fontId] ? src.fontId : (baseTy.fontId || 'book-serif');
+        var quoteStyle = src.quoteStyle === 'straight' || src.quoteStyle === 'curly'
+            ? src.quoteStyle
+            : quoteStyleForPresetId(style.presetId || (baseTy.presetId || ''));
         return {
             presetId: style.presetId || 'custom',
             fontId: fontId,
@@ -5565,6 +5836,7 @@
                 ? src.paragraphAlign : (baseTy.paragraphAlign || 'left'),
             paragraphIndentIn: clampNum(src.paragraphIndentIn, 0, 2, baseTy.paragraphIndentIn || 0),
             paragraphSpacingPt: clampNum(src.paragraphSpacingPt, 0, 36, baseTy.paragraphSpacingPt || 0),
+            quoteStyle: quoteStyle,
             hyphenation: src.hyphenation !== false
         };
     }
@@ -10300,9 +10572,9 @@
     function leanInlineHtml(text, header, readMode) {
         var raw = String(text || '');
         if (!readMode) {
-            return inlineHtml(raw);
+            return inlineHtml(formatQuotesForReader(raw, header));
         }
-        return inlineHtml(resolveFields(raw, leanFieldCtx(header)));
+        return inlineHtml(formatQuotesForReader(resolveFields(raw, leanFieldCtx(header)), header));
     }
 
     /** Lean / reader: escape attribute and text fragments for comic HTML strings. */
@@ -10345,13 +10617,22 @@
         return '';
     }
 
+    function comicRepairImageView(v) {
+        var x = Number(v && v.x);
+        var y = Number(v && v.y);
+        var scale = Number(v && v.scale);
+        scale = comicClamp(isFinite(scale) && scale > 0 ? scale : 1, 0.25, 8);
+        var lim = 120 * scale;
+        return {
+            x: comicClamp(isFinite(x) ? x : 0, -lim, lim),
+            y: comicClamp(isFinite(y) ? y : 0, -lim, lim),
+            scale: scale
+        };
+    }
+
     function comicImageTransform(view) {
-        var v = view && typeof view === 'object' ? view : {};
-        var x = isFinite(Number(v.x)) ? Number(v.x) : 0;
-        var y = isFinite(Number(v.y)) ? Number(v.y) : 0;
-        var scale = isFinite(Number(v.scale)) ? Number(v.scale) : 1;
-        scale = comicClamp(scale, 0.25, 8);
-        return 'translate(' + x + '%,' + y + '%) scale(' + scale + ')';
+        var v = comicRepairImageView(view);
+        return 'translate(' + v.x + '%,' + v.y + '%) scale(' + v.scale + ')';
     }
 
     function comicEdgePoints(S, E, N, cfg) {
@@ -10382,6 +10663,19 @@
         return out;
     }
 
+    function comicDiagonalCorner(i, flip) {
+        if (i === 0) {
+            return flip ? 1 : 0;
+        }
+        if (i === 1) {
+            return flip ? 2 : 1;
+        }
+        if (i === 2) {
+            return flip ? 2 : 3;
+        }
+        return flip ? 3 : 0;
+    }
+
     function comicShiftedCorners(w, h, sides) {
         var base = [[0, 0], [w, 0], [w, h], [0, h]];
         var acc = [[0, 0], [0, 0], [0, 0], [0, 0]];
@@ -10396,10 +10690,10 @@
             if (amp < 1) {
                 continue;
             }
-            var n = COMIC_NORMALS[COMIC_KEYS[i]];
-            var corner = cfg.flip ? (i + 1) % 4 : i;
-            acc[corner][0] += n[0] * amp;
-            acc[corner][1] += n[1] * amp;
+            var corner = comicDiagonalCorner(i, !!cfg.flip);
+            var shift = (i % 2 === 0) ? [0, -amp] : [-amp, 0];
+            acc[corner][0] += shift[0];
+            acc[corner][1] += shift[1];
         }
         return base.map(function (p, idx) {
             return [p[0] + acc[idx][0], p[1] + acc[idx][1]];
@@ -10423,8 +10717,33 @@
         return { poly: poly, edges: edges };
     }
 
-    function comicOutlineStrokes(w, h, sides) {
+    function comicOutlineBox(poly, w, h) {
+        var minX = 0;
+        var minY = 0;
+        var maxX = w;
+        var maxY = h;
+        var i;
+        for (i = 0; i < poly.length; i += 1) {
+            if (poly[i][0] < minX) {
+                minX = poly[i][0];
+            }
+            if (poly[i][1] < minY) {
+                minY = poly[i][1];
+            }
+            if (poly[i][0] > maxX) {
+                maxX = poly[i][0];
+            }
+            if (poly[i][1] > maxY) {
+                maxY = poly[i][1];
+            }
+        }
+        return { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+    }
+
+    function comicOutlineStrokes(w, h, sides, ox, oy) {
         var o = comicBuildOutline(w, h, sides);
+        ox = ox || 0;
+        oy = oy || 0;
         var svg = '';
         var i;
         for (i = 0; i < 4; i += 1) {
@@ -10440,7 +10759,7 @@
                 continue;
             }
             svg += '<path d="M' + all.map(function (p) {
-                return p[0].toFixed(2) + ' ' + p[1].toFixed(2);
+                return (p[0] - ox).toFixed(2) + ' ' + (p[1] - oy).toFixed(2);
             }).join(' L ') + '"/>';
         }
         return svg;
@@ -10448,59 +10767,22 @@
 
     function comicSideGutter(node, key) {
         var s = node.sides && node.sides[key];
-        if (!s || s.bleed) {
+        if (!s || s.bleed || !s.border) {
             return 0;
         }
         return Math.max(0, s.gutter || 0);
     }
 
     function comicPanelInsets(panels) {
-        var own = {};
+        var map = {};
         panels.forEach(function (entry) {
-            own[entry.node.id] = {
+            map[entry.node.id] = {
                 t: comicSideGutter(entry.node, 't'),
                 r: comicSideGutter(entry.node, 'r'),
                 b: comicSideGutter(entry.node, 'b'),
                 l: comicSideGutter(entry.node, 'l')
             };
         });
-        var map = {};
-        panels.forEach(function (entry) {
-            var g = own[entry.node.id];
-            map[entry.node.id] = { t: g.t, r: g.r, b: g.b, l: g.l };
-        });
-        function overlap(a0, a1, b0, b1) {
-            return Math.min(a1, b1) - Math.max(a0, b0);
-        }
-        var pi;
-        var pj;
-        for (pi = 0; pi < panels.length; pi += 1) {
-            for (pj = pi + 1; pj < panels.length; pj += 1) {
-                var A = panels[pi];
-                var B = panels[pj];
-                var ar = A.rect;
-                var br = B.rect;
-                var oy = overlap(ar.y, ar.y + ar.h, br.y, br.y + br.h);
-                var ox = overlap(ar.x, ar.x + ar.w, br.x, br.x + br.w);
-                var pair = null;
-                if (oy > 2 && Math.abs((ar.x + ar.w) - br.x) <= 1.5) {
-                    pair = ['r', 'l', A, B];
-                } else if (oy > 2 && Math.abs((br.x + br.w) - ar.x) <= 1.5) {
-                    pair = ['r', 'l', B, A];
-                } else if (ox > 2 && Math.abs((ar.y + ar.h) - br.y) <= 1.5) {
-                    pair = ['b', 't', A, B];
-                } else if (ox > 2 && Math.abs((br.y + br.h) - ar.y) <= 1.5) {
-                    pair = ['b', 't', B, A];
-                }
-                if (!pair) {
-                    continue;
-                }
-                var gap = Math.min(own[pair[2].node.id][pair[0]], own[pair[3].node.id][pair[1]]);
-                var first = Math.floor(gap / 2);
-                map[pair[2].node.id][pair[0]] = first;
-                map[pair[3].node.id][pair[1]] = gap - first;
-            }
-        }
         return map;
     }
 
@@ -10713,13 +10995,15 @@
         var fw = Math.max(4, rect.w - l - r);
         var fh = Math.max(4, rect.h - t - b);
         var outline = comicBuildOutline(fw, fh, s);
+        var box = comicOutlineBox(outline.poly, fw, fh);
         var poly = 'polygon(' + outline.poly.map(function (p) {
-            return comicPct(p[0], fw) + ' ' + comicPct(p[1], fh);
+            return comicPct(p[0] - box.x, box.w) + ' ' + comicPct(p[1] - box.y, box.h);
         }).join(',') + ')';
-        var strokes = comicOutlineStrokes(fw, fh, s);
+        var strokes = comicOutlineStrokes(fw, fh, s, box.x, box.y);
         var src = comicImageSrc(images, node.image);
         var art = src
-            ? '<img src="' + escComicHtml(src) + '" alt="" style="transform:' + escComicHtml(comicImageTransform(node.imageView)) + '">'
+            ? '<img class="studio-lean-comic-art" src="' + escComicHtml(src) + '" alt="" style="transform:'
+                + escComicHtml(comicImageTransform(node.imageView)) + '">'
             : '';
         var voice = node && typeof node.voice === 'object' ? node.voice : {};
         var vo = '';
@@ -10734,15 +11018,15 @@
             + ';top:' + comicPct(rect.y, pageH)
             + ';width:' + comicPct(rect.w, pageW)
             + ';height:' + comicPct(rect.h, pageH) + '">'
-            + '<div class="studio-lean-comic-frame" style="left:' + comicPct(l, rect.w)
-            + ';top:' + comicPct(t, rect.h)
-            + ';width:' + comicPct(fw, rect.w)
-            + ';height:' + comicPct(fh, rect.h)
+            + '<div class="studio-lean-comic-frame" style="left:' + comicPct(l + box.x, rect.w)
+            + ';top:' + comicPct(t + box.y, rect.h)
+            + ';width:' + comicPct(box.w, rect.w)
+            + ';height:' + comicPct(box.h, rect.h)
             + ';clip-path:' + poly + '">'
             + art + vo + '</div>'
-            + '<svg class="studio-lean-comic-outline" style="left:' + comicPct(l, rect.w)
-            + ';top:' + comicPct(t, rect.h) + '" width="' + comicPct(fw, rect.w)
-            + '" height="' + comicPct(fh, rect.h) + '" viewBox="0 0 ' + fw + ' ' + fh
+            + '<svg class="studio-lean-comic-outline" style="left:' + comicPct(l + box.x, rect.w)
+            + ';top:' + comicPct(t + box.y, rect.h) + '" width="' + comicPct(box.w, rect.w)
+            + '" height="' + comicPct(box.h, rect.h) + '" viewBox="0 0 ' + box.w + ' ' + box.h
             + '"><g fill="none" stroke="#141414" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">'
             + strokes + '</g></svg></div>';
     }

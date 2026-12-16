@@ -669,20 +669,32 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    margin-top: -1.25rem;
+    width: 2.85rem;
+    height: 2.85rem;
+    margin-top: -1.425rem;
     padding: 0;
-    border: 1px solid color-mix(in srgb, var(--tsl-rule) 70%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--tsl-paper) 90%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     color: var(--tsl-ink);
     font: inherit;
     cursor: pointer;
+    box-shadow: none;
+}
+
+/* Talesmith mark: a square on its point. The square is sized so the diamond fits the button. */
+.tsl-pager-arrow::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 2.02rem;
+    height: 2.02rem;
+    border: 1px solid color-mix(in srgb, var(--tsl-rule) 70%, transparent);
+    background: color-mix(in srgb, var(--tsl-paper) 90%, transparent);
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
-    transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+    transform: translate(-50%, -50%) rotate(45deg);
+    transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .tsl-cover-rotate {
@@ -743,35 +755,49 @@
     right: 0.25rem;
 }
 
-.tsl-pager-arrow:hover:not(:disabled) {
+.tsl-pager-arrow:hover:not(:disabled)::before {
     border-color: var(--tsl-muted);
     background: color-mix(in srgb, var(--tsl-paper) 96%, var(--tsl-ink));
 }
 
 .tsl-pager-arrow:focus-visible {
+    outline: none;
+}
+
+.tsl-pager-arrow:focus-visible::before {
     outline: 2px solid var(--tsl-muted);
-    outline-offset: 2px;
+    outline-offset: 3px;
 }
 
 .tsl-pager-arrow:disabled {
     opacity: 0.25;
     cursor: default;
-    box-shadow: none;
     pointer-events: none;
 }
 
+.tsl-pager-arrow:disabled::before {
+    box-shadow: none;
+}
+
 .tsl-pager-glyph {
-    font-size: 1.65rem;
-    line-height: 1;
-    font-weight: 600;
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    line-height: 0;
+}
+
+.tsl-pager-glyph svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .tsl-pager-status {
-    margin: 0.55rem 0 0;
-    text-align: center;
-    font-size: 0.75rem;
-    color: var(--tsl-muted);
-    font-family: var(--tsl-font-ui, ui-sans-serif, system-ui, sans-serif);
+    display: none;
 }
 
 .tsl-root[data-tsl-layout="pages"] .tsl-pages {
@@ -1342,10 +1368,13 @@
     overflow: hidden;
 }
 
+.studio-lean-comic-frame .studio-lean-comic-art,
 .studio-lean-comic-panel img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
     transform-origin: center center;
 }

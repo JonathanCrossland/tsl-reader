@@ -23,7 +23,7 @@
             { label: 'Block types', url: '../examples/block-type-reference.tsl' },
             { label: 'Rich content blocks', url: '../examples/rich-content.tsl' },
             { label: 'Print layout & pages', url: '../examples/print-layout.tsl' },
-                { label: 'Daisy Basic', url: '../examples/daisy-basic.tsl' }
+                { label: 'A Tale of Two Cities', url: '../examples/a-tale-of-two-cities.tsl' }
         ]
     };
 }(window));
