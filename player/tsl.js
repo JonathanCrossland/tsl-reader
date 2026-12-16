@@ -6451,20 +6451,10 @@
         return READER_FONT_STACK.serif;
     }
 
-    /**
-     * Resolved reading face before Open Dyslexia: Advanced preset/custom, then Style tab font.
-     */
+    /** Reading face from the T menu (Style tab). Overrides Advanced typography presets. */
     function readerTypographyBaseFace(p) {
         var font = (p && p.font) || 'serif';
-        var base = readerFontStack(font);
-        if (getDocStyle().useTypography) {
-            var docTy = effectiveDocTypography();
-            var docFace = docTy && FONTS[docTy.fontId];
-            if (docFace) {
-                base = docFace;
-            }
-        }
-        return base;
+        return readerFontStack(font);
     }
 
     function readerTypographyFontStack(p) {
@@ -7673,14 +7663,31 @@
         fallbackCopy();
     }
 
+    function tslExpandContentScope(host) {
+        if (!host) {
+            return null;
+        }
+        return host.querySelector('.studio-lean-tsl')
+            || (host.classList && host.classList.contains('tsl-root') ? host : null)
+            || host;
+    }
+
     function stampTslExpandTargets(root) {
         if (!root || !root.querySelectorAll) {
             return;
         }
-        root.querySelectorAll('figure.tsl-block--image img, figure.studio-lean-figure img').forEach(function (img) {
+        root.querySelectorAll(
+            'figure.tsl-block--image img, figure.studio-lean-figure img,'
+            + 'figure.studio-lean-front-cover img, figure.studio-lean-back-cover img,'
+            + 'figure.studio-lean-colophon img'
+        ).forEach(function (img) {
             var fig = img.closest('figure');
-            if (!fig || fig.classList.contains('tsl-block--front-cover')
-                || fig.classList.contains('tsl-block--back-cover') || !img.src) {
+            if (!fig || !img.src) {
+                return;
+            }
+            /* Paginated book covers use flip chrome; scroll lean covers are previewed like images. */
+            if (fig.classList.contains('tsl-block--front-cover')
+                || fig.classList.contains('tsl-block--back-cover')) {
                 return;
             }
             img.setAttribute('data-tsl-expand-image', '1');
@@ -7709,6 +7716,10 @@
     function ensureTslExpandOverlay(root) {
         if (!root) {
             return null;
+        }
+        var hostEarly = root.closest('.tsl-root') || root.closest('.document-tsl') || root;
+        if (hostEarly._tslExpandOvl) {
+            return hostEarly._tslExpandOvl;
         }
         if (root._tslExpandOvl) {
             return root._tslExpandOvl;
@@ -7828,6 +7839,7 @@
             unbindTableGestures: null
         };
         root._tslExpandOvl = ovl;
+        host._tslExpandOvl = ovl;
         return ovl;
     }
 
@@ -8253,30 +8265,38 @@
             return;
         }
         stampTslExpandTargets(root);
+        var shell = root.closest('.document-tsl');
+        if (shell && shell !== root) {
+            stampTslExpandTargets(shell);
+        }
         var ovl = ensureTslExpandOverlay(root);
-        if (!ovl || root._tslExpandBound) {
+        if (!ovl) {
             return;
         }
-        root._tslExpandBound = true;
+        var host = ovl.host;
 
-        ovl.adjustZoom = function (factor) {
-            if (!ovl.open) {
-                return;
-            }
-            if (factor === 1 || factor === 'reset') {
-                resetTslExpandZoom(ovl);
-                return;
-            }
-            if (ovl.mode === 'image') {
-                ovl.scale = Math.min(4, Math.max(1, ovl.scale * factor));
-                applyTslExpandImageTransform(ovl);
-                return;
-            }
-            if (ovl.mode === 'table' && ovl.tableEl) {
-                ovl.tableScale = Math.min(2.5, Math.max(0.65, (ovl.tableScale || 1) * factor));
-                applyTslExpandTableScale(ovl);
-            }
-        };
+        if (!host._tslExpandAdjustZoom) {
+            host._tslExpandAdjustZoom = function (factor) {
+                var live = host._tslExpandOvl;
+                if (!live || !live.open) {
+                    return;
+                }
+                if (factor === 1 || factor === 'reset') {
+                    resetTslExpandZoom(live);
+                    return;
+                }
+                if (live.mode === 'image') {
+                    live.scale = Math.min(4, Math.max(1, live.scale * factor));
+                    applyTslExpandImageTransform(live);
+                    return;
+                }
+                if (live.mode === 'table' && live.tableEl) {
+                    live.tableScale = Math.min(2.5, Math.max(0.65, (live.tableScale || 1) * factor));
+                    applyTslExpandTableScale(live);
+                }
+            };
+        }
+        ovl.adjustZoom = host._tslExpandAdjustZoom;
 
         function handleTslExpandOverlayClick(e) {
             if (e.target.closest('[data-tsl-expand-close]')) {
@@ -8321,54 +8341,78 @@
             ovl.el.addEventListener('click', handleTslExpandOverlayClick);
         }
 
-        root.addEventListener('click', function (e) {
+        if (host._tslExpandDelegatedBound) {
+            return;
+        }
+        host._tslExpandDelegatedBound = true;
+
+        function handleTslExpandContentClick(e) {
+            var live = host._tslExpandOvl;
+            if (!live) {
+                return;
+            }
             if (e.target.closest('.tsl-expand')) {
                 return;
             }
             if (e.target.closest('a')) {
                 return;
             }
+            var scope = tslExpandContentScope(host);
+            if (!scope || !scope.contains(e.target)) {
+                return;
+            }
             var img = e.target.closest('img[data-tsl-expand-image]');
-            if (img && root.contains(img)) {
+            if (img && scope.contains(img)) {
                 e.preventDefault();
                 e.stopPropagation();
-                openTslExpandImage(ovl, img.closest('figure'));
+                openTslExpandImage(live, img.closest('figure'));
                 return;
             }
             var table = e.target.closest('table[data-tsl-expand-table]');
-            if (table && root.contains(table)) {
+            if (table && scope.contains(table)) {
                 e.preventDefault();
                 e.stopPropagation();
-                openTslExpandTable(root, ovl, table);
+                openTslExpandTable(scope, live, table);
                 return;
             }
             var codePre = e.target.closest('pre[data-tsl-expand-code]');
-            if (codePre && root.contains(codePre)) {
+            if (codePre && scope.contains(codePre)) {
                 e.preventDefault();
                 e.stopPropagation();
-                openTslExpandCode(ovl, codePre);
+                openTslExpandCode(live, codePre);
             }
-        });
+        }
 
-        root.addEventListener('keydown', function (e) {
+        function handleTslExpandContentKeydown(e) {
+            var live = host._tslExpandOvl;
+            if (!live) {
+                return;
+            }
+            var scope = tslExpandContentScope(host);
+            if (!scope || !scope.contains(e.target)) {
+                return;
+            }
             var img = e.target.closest('img[data-tsl-expand-image]');
             if (img && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
-                openTslExpandImage(ovl, img.closest('figure'));
+                openTslExpandImage(live, img.closest('figure'));
                 return;
             }
             var table = e.target.closest('table[data-tsl-expand-table]');
             if (table && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
-                openTslExpandTable(root, ovl, table);
+                openTslExpandTable(scope, live, table);
                 return;
             }
             var codePre = e.target.closest('pre[data-tsl-expand-code]');
             if (codePre && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
-                openTslExpandCode(ovl, codePre);
+                openTslExpandCode(live, codePre);
             }
-        });
+        }
+
+        host.addEventListener('click', handleTslExpandContentClick, true);
+        host.addEventListener('keydown', handleTslExpandContentKeydown);
     }
 
     function bindInDocumentAnchorClicks(root) {
@@ -11778,9 +11822,11 @@
             if (typeof requestAnimationFrame === 'function') {
                 requestAnimationFrame(function () {
                     syncScrollTableColumnWidths(shell);
+                    stampTslExpandTargets(article);
                 });
             } else {
                 syncScrollTableColumnWidths(shell);
+                stampTslExpandTargets(article);
             }
         }
     }

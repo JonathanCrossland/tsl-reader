@@ -2704,15 +2704,10 @@ pre[data-tsl-expand-code]:focus-visible {
 .document-tsl .studio-lean-tsl[data-tsl-reader-font="serif"] { font-family: var(--tsl-font-read); }
 .document-tsl .studio-lean-tsl[data-tsl-reader-font="sans"] { font-family: var(--tsl-font-ui); }
 .document-tsl .studio-lean-tsl[data-tsl-reader-font="mono"] { font-family: var(--tsl-font-mono); }
-.document-tsl .studio-lean-tsl[data-tsl-doc-style="1"] {
-    font-family: var(--tsl-font-base, var(--tsl-font, var(--tsl-font-read)));
-}
 
 .document-tsl[data-tsl-reader-dyslexia="1"] .studio-lean-tsl,
-.studio-lean-tsl[data-tsl-reader-dyslexia="1"],
-.document-tsl[data-tsl-reader-dyslexia="1"] .studio-lean-tsl[data-tsl-doc-style="1"],
-.document-tsl .studio-lean-tsl[data-tsl-doc-style="1"][data-tsl-reader-dyslexia="1"] {
-    font-family: "OpenDyslexic", var(--tsl-font-base, var(--tsl-font, var(--tsl-font-read)));
+.studio-lean-tsl[data-tsl-reader-dyslexia="1"] {
+    font-family: "OpenDyslexic", var(--tsl-font, var(--tsl-font-read));
 }
 
 .document-tsl[data-tsl-reader-dyslexia="1"] {
