@@ -19,6 +19,13 @@
     var labContentsSyncRaf = 0;
     var activeDocumentKey = '';
     var labRestoringProgress = false;
+    var labRestorePending = false;
+    var labUserPaged = false;
+    var labRestoreApplying = false;
+    var labPagerSeen = false;
+    var labPagerIndex = 0;
+    var LAB_RESTORE_NOTICE =
+        'Getting your pages ready, will restore to your last reading position once the page is loaded.';
     var LAB_PROGRESS_PREFIX = 'tsl:lab-progress:';
     var LAB_BOOKMARKS_PREFIX = 'tsl:lab-bookmarks:';
     var LAB_LAST_DOCUMENT_KEY = 'tsl:lab-last-document';
@@ -922,7 +929,7 @@
     }
 
     function persistReadingProgress() {
-        if (labRestoringProgress || !activeDocumentKey || !mount || mountIsLayingOut()) {
+        if (labRestoringProgress || labRestoreApplying || !activeDocumentKey || !mount) {
             return;
         }
         var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
@@ -951,80 +958,155 @@
         persistReadingProgress();
     }
 
+    function clearReadingRestore() {
+        labRestorePending = false;
+        labRestoringProgress = false;
+        labRestoreApplying = false;
+        syncLabRestoreNotice();
+    }
+
+    function noteUserPaged() {
+        labUserPaged = true;
+        clearReadingRestore();
+    }
+
+    function labRestoreNoticeTarget(root) {
+        if (!root) {
+            return null;
+        }
+        var saved = activeDocumentKey ? loadDocumentProgress(activeDocumentKey) : null;
+        if (!saved || saved.layout !== 'pages' || typeof saved.pageIndex !== 'number') {
+            return null;
+        }
+        if (typeof root._tslPagerInfo !== 'function') {
+            return null;
+        }
+        var info = root._tslPagerInfo();
+        var targetIdx = Math.max(0, saved.pageIndex);
+        if (info.total > targetIdx && info.index === targetIdx) {
+            return null;
+        }
+        return targetIdx;
+    }
+
+    function shouldShowLabRestoreNotice() {
+        if (labUserPaged || !labRestorePending || !activeDocumentKey || !mount) {
+            return false;
+        }
+        var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
+        if (layout !== 'pages') {
+            return false;
+        }
+        var root = mount.querySelector('.tsl-root');
+        return labRestoreNoticeTarget(root) !== null;
+    }
+
+    function ensureLabRestoreNoticeEl(root) {
+        if (!root) {
+            return null;
+        }
+        var pager = root.querySelector('[data-tsl-pager]');
+        if (!pager) {
+            return null;
+        }
+        var el = pager.querySelector('[data-tsl-lab-restore-notice]');
+        if (!el) {
+            el = document.createElement('p');
+            el.className = 'tsl-lab-restore-notice';
+            el.setAttribute('data-tsl-lab-restore-notice', '');
+            el.setAttribute('role', 'status');
+            el.setAttribute('aria-live', 'polite');
+            el.textContent = LAB_RESTORE_NOTICE;
+            pager.appendChild(el);
+        }
+        return el;
+    }
+
+    function syncLabRestoreNotice() {
+        if (!mount) {
+            return;
+        }
+        var root = mount.querySelector('.tsl-root');
+        if (!root) {
+            return;
+        }
+        var el = ensureLabRestoreNoticeEl(root);
+        if (!el) {
+            return;
+        }
+        var show = shouldShowLabRestoreNotice();
+        el.hidden = !show;
+    }
+
+    /** Jump to the saved page once that step exists. Skip it if reading has already moved. */
     function restoreLabReadingPosition() {
-        if (!activeDocumentKey || !mount) {
-            updateFabReadProgress(0);
+        if (labUserPaged || !labRestorePending || !activeDocumentKey || !mount) {
+            if (!labRestorePending && !activeDocumentKey) {
+                updateFabReadProgress(0);
+            }
             return;
         }
         var saved = loadDocumentProgress(activeDocumentKey);
         if (!saved) {
+            clearReadingRestore();
             updateFabReadProgress(0);
             return;
         }
         if (typeof saved.scrollFrac === 'number') {
             updateFabReadProgress(saved.scrollFrac);
         }
-        labRestoringProgress = true;
         var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
         if (saved.layout === 'pages' && layout === 'pages' && typeof saved.pageIndex === 'number') {
             var root = mount.querySelector('.tsl-root');
+            if (!root || typeof root._tslPagerInfo !== 'function' || typeof root._tslPagerGoToIndex !== 'function') {
+                return;
+            }
+            var info = root._tslPagerInfo();
             var targetIdx = Math.max(0, saved.pageIndex);
-            var tries = 0;
-            function finishRestore() {
-                labRestoringProgress = false;
-                persistReadingProgress();
-            }
-            function tryPageRestore() {
-                if (!root || typeof root._tslPagerGoToIndex !== 'function') {
-                    if (tries < 24) {
-                        tries += 1;
-                        requestAnimationFrame(tryPageRestore);
-                    } else {
-                        finishRestore();
-                    }
-                    return;
+            if (!info.total || info.total <= targetIdx) {
+                var stillLayingOut = mountIsLayingOut() || root.getAttribute('data-tsl-paginating') === '1';
+                if (!stillLayingOut) {
+                    clearReadingRestore();
+                } else {
+                    syncLabRestoreNotice();
                 }
-                root._tslPagerGoToIndex(targetIdx, { animate: false });
-                updateFabReadProgress(readProgressFromPager(root));
-                finishRestore();
+                return;
             }
-            requestAnimationFrame(tryPageRestore);
+            if (info.index === targetIdx) {
+                clearReadingRestore();
+                updateFabReadProgress(readProgressFromPager(root));
+                return;
+            }
+            labRestoreApplying = true;
+            root._tslPagerGoToIndex(targetIdx, { animate: false });
+            labRestoreApplying = false;
+            labPagerIndex = root._tslPagerInfo().index;
+            clearReadingRestore();
+            updateFabReadProgress(readProgressFromPager(root));
             return;
         }
         if (saved.layout === 'scroll' && layout === 'scroll' && typeof saved.scrollFrac === 'number') {
             var stage = mount.closest('.tsl-lab-stage') || document.querySelector('.tsl-lab-stage');
             if (!stage) {
-                labRestoringProgress = false;
                 return;
             }
             var frac = Math.min(1, Math.max(0, saved.scrollFrac));
-            var scrollTries = 0;
-            function finishRestore() {
-                labRestoringProgress = false;
-                persistReadingProgress();
-            }
-            function tryScrollRestore() {
-                var range = stage.scrollHeight - stage.clientHeight;
-                if (range < 1) {
-                    if (scrollTries < 24) {
-                        scrollTries += 1;
-                        requestAnimationFrame(tryScrollRestore);
-                        return;
-                    }
+            var range = stage.scrollHeight - stage.clientHeight;
+            if (range < 1) {
+                if (!mountIsLayingOut()) {
                     updateFabReadProgress(frac);
-                    finishRestore();
-                    return;
+                    clearReadingRestore();
                 }
-                stage.scrollTop = frac * range;
-                updateFabReadProgress(readProgressFromScroll(stage));
-                finishRestore();
+                return;
             }
-            requestAnimationFrame(function () {
-                requestAnimationFrame(tryScrollRestore);
-            });
+            labRestoreApplying = true;
+            stage.scrollTop = frac * range;
+            labRestoreApplying = false;
+            clearReadingRestore();
+            updateFabReadProgress(readProgressFromScroll(stage));
             return;
         }
-        labRestoringProgress = false;
+        clearReadingRestore();
     }
 
     function readProgressFromPager(root) {
@@ -1089,12 +1171,27 @@
         var layout = TalesmithTsl.getTslLayout ? TalesmithTsl.getTslLayout() : 'pages';
         if (layout === 'pages' && root && typeof root._tslPagerSetOnChange === 'function') {
             root._tslPagerSetOnChange(function () {
+                var info = root._tslPagerInfo();
+                if (!labRestoreApplying && labRestorePending) {
+                    if (!labPagerSeen && info.index !== 0) {
+                        noteUserPaged();
+                    } else if (labPagerSeen && info.index !== labPagerIndex) {
+                        noteUserPaged();
+                    }
+                }
+                labPagerSeen = true;
+                labPagerIndex = info.index;
+                if (labRestorePending && !labUserPaged) {
+                    restoreLabReadingPosition();
+                }
                 updateFabReadProgress(readProgressFromPager(root));
                 persistReadingProgress();
+                syncLabRestoreNotice();
                 showLabFabTransient();
                 scheduleLabContentsSync();
                 syncLabBookmarkDogEars();
             });
+            syncLabRestoreNotice();
             scheduleLabContentsSync();
             return;
         }
@@ -1365,8 +1462,6 @@
         document.documentElement.toggleAttribute('data-tsl-lab-busy', !!on);
     }
 
-    var restoreAfterRender = false;
-
     document.addEventListener('tsl:render', function (e) {
         if (!mount || e.target !== mount) {
             return;
@@ -1376,27 +1471,26 @@
             setLabBusy(true);
             return;
         }
-        if (phase !== 'complete') {
+        if (phase !== 'preview' && phase !== 'complete') {
             return;
         }
-        setLabBusy(false);
-        var restore = restoreAfterRender;
-        restoreAfterRender = false;
+        if (phase === 'complete') {
+            setLabBusy(false);
+        }
         requestAnimationFrame(function () {
             wireLabReadProgress();
             scheduleLabContentsSync();
-            if (restore) {
-                requestAnimationFrame(function () {
-                    restoreLabReadingPosition();
-                    scheduleLabContentsSync();
-                });
+            if (labRestorePending && !labUserPaged) {
+                restoreLabReadingPosition();
             }
+            syncLabRestoreNotice();
             syncLabBookmarkDogEars();
         });
     });
 
     if (mount) {
         mount.addEventListener('tsl:pager-replaced', function () {
+            syncLabRestoreNotice();
             syncLabBookmarkDogEars();
         });
         mount.addEventListener('tsl:bookmark-markers-refresh', function () {
@@ -1544,10 +1638,17 @@
         }
         lastParsed = parsed;
         clearLabDocHighlights();
-        if (loadDocumentProgress(activeDocumentKey)) {
-            labRestoringProgress = true;
-        }
-        restoreAfterRender = true;
+        labUserPaged = false;
+        labPagerSeen = false;
+        labPagerIndex = 0;
+        labRestoreApplying = false;
+        var savedProgress = loadDocumentProgress(activeDocumentKey);
+        labRestorePending = !!(savedProgress && (
+            (savedProgress.layout === 'pages' && typeof savedProgress.pageIndex === 'number')
+            || (savedProgress.layout === 'scroll' && typeof savedProgress.scrollFrac === 'number')
+        ));
+        labRestoringProgress = labRestorePending;
+        syncLabRestoreNotice();
         TalesmithTsl.display(mount, parsed);
         if (TalesmithTsl.syncMountHostLayout) {
             TalesmithTsl.syncMountHostLayout(mount);

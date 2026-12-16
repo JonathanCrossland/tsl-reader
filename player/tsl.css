@@ -871,12 +871,29 @@
     margin: 0 auto;
 }
 
-/* Paired spread pages: fixed trim column width (do not flex-shrink empty pages). */
-.tsl-root[data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread.is-active .tsl-page {
-    flex: 0 1 var(--tsl-page-fit-w);
-    min-width: 0;
+/* Paired spread pages: lock the column. flex-shrink of 1 was dropping a pixel
+   when the spread was shown, and a justified line on the edge of wrapping jumped. */
+.tsl-root[data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread.is-active .tsl-page,
+.tsl-root[data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread.is-active + .tsl-spread .tsl-page,
+.tsl-root[data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread:has(+ .tsl-spread.is-active) .tsl-page {
+    flex: 0 0 var(--tsl-page-fit-w);
+    min-width: auto;
     width: var(--tsl-page-fit-w);
-    max-width: calc((100% - var(--tsl-pager-gutter)) / 2);
+    max-width: var(--tsl-page-fit-w);
+}
+
+/* Lay out the spreads on either side of the open one, invisibly, at the same
+   column width. Hyphenation and line breaks are then already settled on the turn. */
+.tsl-root[data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread.is-active + .tsl-spread,
+.tsl-root[data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread:has(+ .tsl-spread.is-active) {
+    display: flex;
+    visibility: hidden;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    pointer-events: none;
+    z-index: 0;
 }
 
 /* One page in a spread (missing pair): same width as paired pages, no flex shrink */
@@ -888,7 +905,9 @@
 }
 
 /* Fit screen: trim-sized spread box (JS sets width), then viewport scale — not stage-half columns. */
-.tsl-root[data-tsl-page-fit="scale"][data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread.is-active {
+.tsl-root[data-tsl-page-fit="scale"][data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread.is-active,
+.tsl-root[data-tsl-page-fit="scale"][data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread.is-active + .tsl-spread,
+.tsl-root[data-tsl-page-fit="scale"][data-tsl-layout="pages"][data-tsl-page-view="spread"] .tsl-spread:has(+ .tsl-spread.is-active) {
     --tsl-page-fit-w: var(--tsl-page-w);
     width: auto;
     max-width: none;
@@ -1299,7 +1318,6 @@
 .tsl-book-pane {
     position: absolute;
     inset: 0;
-    will-change: transform, opacity;
 }
 
 .tsl-book-leaf {

@@ -2201,8 +2201,9 @@
 
         function snap(el) {
             var rect = el.getBoundingClientRect();
-            var w = el.offsetWidth;
-            var h = el.offsetHeight;
+            var cs = getComputedStyle(el);
+            var w = parseFloat(cs.width);
+            var h = parseFloat(cs.height);
             if (!w || !h || !rect.width || !rect.height) {
                 return null;
             }
@@ -2214,11 +2215,32 @@
             s.left = '0';
             s.top = '0';
             s.margin = '0';
-            s.width = s.minWidth = s.maxWidth = w + 'px';
-            s.height = s.minHeight = s.maxHeight = h + 'px';
-            s.display = getComputedStyle(el).display;
-            s.transform = 'scale(' + (rect.width / w) + ')';
-            s.transformOrigin = '0 0';
+            /* Keep the fractional used width. Rounding to offsetWidth rewraps a
+               justified line, and that line jumps when the snapshot is removed. */
+            s.width = s.minWidth = s.maxWidth = cs.width;
+            s.height = s.minHeight = s.maxHeight = cs.height;
+            s.display = cs.display;
+            var painted = el.style.transform;
+            if (!painted) {
+                var host = el.parentElement;
+                while (host && host !== document.documentElement) {
+                    if (host.style && host.style.transform) {
+                        painted = host.style.transform;
+                        break;
+                    }
+                    host = host.parentElement;
+                }
+            }
+            if (painted) {
+                s.transform = painted;
+                s.transformOrigin = '0 0';
+            } else if (cs.transform && cs.transform !== 'none') {
+                s.transform = cs.transform;
+                s.transformOrigin = cs.transformOrigin;
+            } else {
+                s.transform = 'scale(' + (rect.width / w) + ')';
+                s.transformOrigin = '0 0';
+            }
             return { node: node, rect: rect };
         }
 
@@ -3600,8 +3622,10 @@
             state.index = i;
             rememberActiveFromStep(steps[state.index]);
             refresh();
+            /* Scale before paint. A deferred scale lets justified lines wrap at the
+               unscaled width for one frame, then jump when the scale arrives. */
+            flushViewportScale();
             if (playBookFx) {
-                flushViewportScale();
                 playBookFx(stepsForView(root.getAttribute('data-tsl-page-view') || 'single')[state.index]);
             }
             return true;

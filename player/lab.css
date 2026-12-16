@@ -1545,3 +1545,41 @@ label.tsl-lab-iconbtn {
         min-height: auto;
     }
 }
+
+/* Shown above the next-page control while saved position is still paginating in. */
+.tsl-lab-restore-notice {
+    position: absolute;
+    top: 50%;
+    right: 0.25rem;
+    z-index: 38;
+    box-sizing: border-box;
+    width: min(14.5rem, 58vw);
+    margin: 0;
+    padding: 0.55rem 0.65rem;
+    transform: translateY(calc(-100% - 2.15rem));
+    border: 1px solid color-mix(in srgb, var(--tsl-rule) 80%, transparent);
+    border-radius: 0.45rem;
+    background: color-mix(in srgb, var(--tsl-paper) 96%, transparent);
+    color: var(--tsl-ink);
+    font-size: 0.78rem;
+    line-height: 1.35;
+    text-align: left;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+    pointer-events: none;
+}
+
+.tsl-lab-restore-notice[hidden] {
+    display: none !important;
+}
+
+html[data-tsl-reader-theme="dark"] .tsl-lab-restore-notice {
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 520px) {
+    .tsl-lab-restore-notice {
+        width: min(12.5rem, 72vw);
+        font-size: 0.72rem;
+        transform: translateY(calc(-100% - 1.85rem));
+    }
+}
