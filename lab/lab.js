@@ -62,6 +62,7 @@
 
     var printBtn = document.querySelector('[data-tsl-print]');
     var contentsPanel = document.querySelector('[data-tsl-lab-contents]');
+    var contentsScrim = document.querySelector('[data-tsl-contents-scrim]');
     var contentsNav = document.querySelector('[data-tsl-lab-toc]');
     var contentsToggle = document.querySelector('[data-tsl-contents-toggle]');
     var contentsClose = document.querySelector('[data-tsl-contents-close]');
@@ -1282,6 +1283,9 @@
             return;
         }
         contentsPanel.hidden = !open;
+        if (contentsScrim) {
+            contentsScrim.hidden = !open;
+        }
         var body = document.querySelector('.tsl-lab-body');
         if (body) {
             if (open) {
@@ -1475,6 +1479,11 @@
         setLabPanelOpen(false);
         setContentsOpen(true);
     });
+    if (contentsScrim) {
+        contentsScrim.addEventListener('click', function () {
+            setContentsOpen(false);
+        });
+    }
     if (contentsClose) {
         contentsClose.addEventListener('click', function () {
             setContentsOpen(false);
@@ -1809,6 +1818,9 @@
         if (!fabRoot || !fabToggle || !fabPanel) {
             return;
         }
+        if (open && TalesmithTsl && typeof TalesmithTsl.closeAllTslExpandOverlays === 'function') {
+            TalesmithTsl.closeAllTslExpandOverlays();
+        }
         fabRoot.classList.toggle('is-open', open);
         fabToggle.classList.toggle('is-open', open);
         fabToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -1912,7 +1924,17 @@
         });
 
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && isLabPanelOpen()) {
+            if (e.key !== 'Escape') {
+                return;
+            }
+            if (contentsPanel && !contentsPanel.hidden) {
+                setContentsOpen(false);
+                if (contentsToggle) {
+                    contentsToggle.focus();
+                }
+                return;
+            }
+            if (isLabPanelOpen()) {
                 setLabPanelOpen(false);
                 fabToggle.focus();
             }

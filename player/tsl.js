@@ -1878,6 +1878,11 @@
     var TSL_HOST_CRAMPED_RATIO = 0.55;
     /** Lab / phone: full-bleed pager (match Reader mqMobile at 899px). */
     var TSL_COMPACT_PAGER_MAX_WIDTH_PX = 899;
+    /** ~1in tap strips at 96dpi; capped on narrow viewports so zones do not meet. */
+    var TSL_COMPACT_PAGER_TAP_EDGE_PX = 96;
+    /** Touch: long-press to open image/table/code preview so drag-scroll still works. */
+    var TSL_EXPAND_LONG_PRESS_MS = 480;
+    var TSL_EXPAND_LONG_PRESS_MOVE_PX = 14;
     /** Subtracted from measured body budget so pagination stays inside the footer (subpixel/fonts). */
     var TSL_PAGE_FLOW_SLACK_PX = 3;
     /** Progressive mounts (data-tsl-progressive): pages shown before the rest paginates. */
@@ -1927,6 +1932,14 @@
             return false;
         }
         return window.matchMedia('(max-width: ' + TSL_COMPACT_PAGER_MAX_WIDTH_PX + 'px)').matches;
+    }
+
+    function tslExpandPreferLongPress() {
+        if (typeof window === 'undefined' || !window.matchMedia) {
+            return false;
+        }
+        return window.matchMedia('(hover: none) and (pointer: coarse)').matches
+            || tslCompactPagerHost();
     }
 
     function compactPagerVisualBudget(reserveBottomPx) {
@@ -3029,56 +3042,62 @@
         }
 
         function compactPagerMarginFraction() {
-            return getReadingPrefs().readingRuler ? 0.12 : 0.5;
+            return getReadingPrefs().readingRuler ? 0.12 : 0;
         }
 
-        function relXInViewport(clientX) {
+        function compactPagerTapEdgePx(viewportWidth) {
+            var w = viewportWidth > 0 ? viewportWidth : 1;
+            return Math.min(TSL_COMPACT_PAGER_TAP_EDGE_PX, w * 0.22);
+        }
+
+        function compactPagerPointerInTurnZone(clientX) {
             var rect = viewport.getBoundingClientRect();
             var w = rect.width || viewport.clientWidth;
             if (w < 1) {
-                return 0.5;
+                return 0;
             }
-            return (clientX - rect.left) / w;
+            var x = clientX - rect.left;
+            if (getReadingPrefs().readingRuler) {
+                var rel = x / w;
+                var margin = compactPagerMarginFraction();
+                if (rel < margin) {
+                    return -1;
+                }
+                if (rel > 1 - margin) {
+                    return 1;
+                }
+                return 0;
+            }
+            var edge = compactPagerTapEdgePx(w);
+            if (x < edge) {
+                return -1;
+            }
+            if (x > w - edge) {
+                return 1;
+            }
+            return 0;
         }
 
         function compactPagerTurnFromPointer(clientX) {
-            var rel = relXInViewport(clientX);
-            var margin = compactPagerMarginFraction();
-            if (getReadingPrefs().readingRuler) {
-                if (rel < margin) {
-                    go(-1);
-                    return true;
-                }
-                if (rel > 1 - margin) {
-                    go(1);
-                    return true;
-                }
+            var dir = compactPagerPointerInTurnZone(clientX);
+            if (!dir) {
                 return false;
             }
-            go(rel < 0.5 ? -1 : 1);
+            go(dir);
             return true;
         }
 
         function swipeAllowedFromCenter(startClientX) {
-            if (!getReadingPrefs().readingRuler) {
-                return true;
-            }
-            var rel = relXInViewport(startClientX);
-            var margin = compactPagerMarginFraction();
-            return rel < margin || rel > 1 - margin;
+            return compactPagerPointerInTurnZone(startClientX) !== 0;
         }
 
         function syncCompactPagerArrow(btn, compact) {
             if (compact && document.activeElement === btn) {
                 btn.blur();
             }
-            btn.hidden = compact;
-            btn.tabIndex = compact ? -1 : 0;
-            if (compact) {
-                btn.setAttribute('aria-hidden', 'true');
-            } else {
-                btn.removeAttribute('aria-hidden');
-            }
+            btn.hidden = false;
+            btn.tabIndex = 0;
+            btn.removeAttribute('aria-hidden');
         }
 
         function syncCompactPagerChrome() {
@@ -3301,6 +3320,9 @@
             }
             if (typeof root._tslRulerClearBand === 'function') {
                 root._tslRulerClearBand();
+            }
+            if (typeof root._tslPagerShowChrome === 'function') {
+                root._tslPagerShowChrome();
             }
         }
 
@@ -4007,13 +4029,10 @@
                 }
                 var rect = viewport.getBoundingClientRect();
                 var w = rect.width || viewport.clientWidth;
-                if (w < 1) {
-                    return;
-                }
-                lastTouchTurnAt = Date.now();
                 if (!compactPagerTurnFromPointer(e.changedTouches[0].clientX)) {
                     return;
                 }
+                lastTouchTurnAt = Date.now();
             }, { passive: true });
             viewport.addEventListener('click', function (e) {
                 if (!tslCompactPagerHost()) {
@@ -4027,6 +4046,32 @@
                 }
                 compactPagerTurnFromPointer(e.clientX);
             });
+        }());
+
+        (function attachCompactPagerChromeFade() {
+            var PAGER_CHROME_IDLE_MS = 3200;
+            var pagerChromeIdleTimer = 0;
+
+            function showPagerChrome() {
+                if (!tslCompactPagerHost()) {
+                    pager.classList.remove('is-chrome-collapsed');
+                    clearTimeout(pagerChromeIdleTimer);
+                    return;
+                }
+                pager.classList.remove('is-chrome-collapsed');
+                clearTimeout(pagerChromeIdleTimer);
+                pagerChromeIdleTimer = window.setTimeout(function () {
+                    if (tslCompactPagerHost() && !pagerHoldOpened) {
+                        pager.classList.add('is-chrome-collapsed');
+                    }
+                }, PAGER_CHROME_IDLE_MS);
+            }
+
+            root._tslPagerShowChrome = showPagerChrome;
+            pager.addEventListener('pointerdown', showPagerChrome, true);
+            viewport.addEventListener('pointerdown', showPagerChrome, { passive: true, capture: true });
+            viewport.addEventListener('touchstart', showPagerChrome, { passive: true, capture: true });
+            showPagerChrome();
         }());
 
         var resizeTimer;
@@ -8086,6 +8131,36 @@
         return out;
     }
 
+    function blurTslExpandFocusedDescendant(ovl) {
+        if (!ovl || !ovl.el || typeof document === 'undefined') {
+            return;
+        }
+        var active = document.activeElement;
+        if (active && ovl.el.contains(active) && typeof active.blur === 'function') {
+            active.blur();
+        }
+    }
+
+    function restoreTslExpandPreviousFocus(ovl) {
+        if (!ovl) {
+            return;
+        }
+        blurTslExpandFocusedDescendant(ovl);
+        var prev = ovl.previousFocus;
+        ovl.previousFocus = null;
+        if (prev && typeof prev.focus === 'function') {
+            try {
+                if (prev.isConnected !== false && document.contains(prev)) {
+                    prev.focus({ preventScroll: true });
+                    return;
+                }
+            } catch (err) { /* ignore */ }
+        }
+        if (typeof document !== 'undefined' && document.activeElement && ovl.el.contains(document.activeElement)) {
+            blurTslExpandFocusedDescendant(ovl);
+        }
+    }
+
     function closeTslExpand(ovl) {
         if (!ovl || !ovl.open) {
             return;
@@ -8116,12 +8191,21 @@
         ovl.scale = 1;
         ovl.panX = 0;
         ovl.panY = 0;
+        restoreTslExpandPreviousFocus(ovl);
         ovl.el.hidden = true;
         ovl.el.setAttribute('aria-hidden', 'true');
-        if (ovl.previousFocus && typeof ovl.previousFocus.focus === 'function') {
-            ovl.previousFocus.focus();
+    }
+
+    function closeAllTslExpandOverlays() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) {
+            return;
         }
-        ovl.previousFocus = null;
+        document.querySelectorAll('.document-tsl, .tsl-root').forEach(function (host) {
+            var ovl = host._tslExpandOvl;
+            if (ovl && ovl.open) {
+                closeTslExpand(ovl);
+            }
+        });
     }
 
     function openTslExpandImage(ovl, fig) {
@@ -8346,41 +8430,63 @@
         }
         host._tslExpandDelegatedBound = true;
 
+        function tryOpenTslExpandFromPointerTarget(live, target, ev) {
+            if (!live || !target) {
+                return false;
+            }
+            if (target.closest('.tsl-expand') || target.closest('a')) {
+                return false;
+            }
+            var scope = tslExpandContentScope(host);
+            if (!scope || !scope.contains(target)) {
+                return false;
+            }
+            var img = target.closest('img[data-tsl-expand-image]');
+            if (img && scope.contains(img)) {
+                if (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                }
+                openTslExpandImage(live, img.closest('figure'));
+                return true;
+            }
+            var table = target.closest('table[data-tsl-expand-table]');
+            if (table && scope.contains(table)) {
+                if (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                }
+                openTslExpandTable(scope, live, table);
+                return true;
+            }
+            var codePre = target.closest('pre[data-tsl-expand-code]');
+            if (codePre && scope.contains(codePre)) {
+                if (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                }
+                openTslExpandCode(live, codePre);
+                return true;
+            }
+            return false;
+        }
+
         function handleTslExpandContentClick(e) {
             var live = host._tslExpandOvl;
             if (!live) {
                 return;
             }
-            if (e.target.closest('.tsl-expand')) {
-                return;
+            if (tslExpandPreferLongPress()) {
+                if (host._tslExpandSuppressClickUntil && Date.now() < host._tslExpandSuppressClickUntil) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+                if (host._tslExpandLastOpenPointerType && host._tslExpandLastOpenPointerType !== 'mouse') {
+                    return;
+                }
             }
-            if (e.target.closest('a')) {
-                return;
-            }
-            var scope = tslExpandContentScope(host);
-            if (!scope || !scope.contains(e.target)) {
-                return;
-            }
-            var img = e.target.closest('img[data-tsl-expand-image]');
-            if (img && scope.contains(img)) {
-                e.preventDefault();
-                e.stopPropagation();
-                openTslExpandImage(live, img.closest('figure'));
-                return;
-            }
-            var table = e.target.closest('table[data-tsl-expand-table]');
-            if (table && scope.contains(table)) {
-                e.preventDefault();
-                e.stopPropagation();
-                openTslExpandTable(scope, live, table);
-                return;
-            }
-            var codePre = e.target.closest('pre[data-tsl-expand-code]');
-            if (codePre && scope.contains(codePre)) {
-                e.preventDefault();
-                e.stopPropagation();
-                openTslExpandCode(live, codePre);
-            }
+            tryOpenTslExpandFromPointerTarget(live, e.target, e);
         }
 
         function handleTslExpandContentKeydown(e) {
@@ -8413,6 +8519,112 @@
 
         host.addEventListener('click', handleTslExpandContentClick, true);
         host.addEventListener('keydown', handleTslExpandContentKeydown);
+
+        if (!host._tslExpandLongPressBound) {
+            host._tslExpandLongPressBound = true;
+            (function bindTslExpandLongPress() {
+                var press = {
+                    timer: 0,
+                    pointerId: null,
+                    startX: 0,
+                    startY: 0,
+                    target: null
+                };
+
+                function clearPress() {
+                    if (press.timer) {
+                        clearTimeout(press.timer);
+                        press.timer = 0;
+                    }
+                    press.pointerId = null;
+                    press.target = null;
+                }
+
+                function onPointerDown(ev) {
+                    if (ev.pointerType === 'mouse') {
+                        host._tslExpandLastOpenPointerType = 'mouse';
+                    }
+                    if (!tslExpandPreferLongPress()) {
+                        return;
+                    }
+                    if (ev.pointerType === 'mouse') {
+                        return;
+                    }
+                    if (ev.target.closest('.tsl-expand') || ev.target.closest('a')) {
+                        return;
+                    }
+                    var scope = tslExpandContentScope(host);
+                    if (!scope) {
+                        return;
+                    }
+                    var hit = ev.target.closest(
+                        'img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code]'
+                    );
+                    if (!hit || !scope.contains(hit)) {
+                        return;
+                    }
+                    press.pointerId = ev.pointerId;
+                    press.startX = ev.clientX;
+                    press.startY = ev.clientY;
+                    press.target = hit;
+                    clearTimeout(press.timer);
+                    press.timer = setTimeout(function () {
+                        press.timer = 0;
+                        var live = host._tslExpandOvl;
+                        var t = press.target;
+                        press.pointerId = null;
+                        press.target = null;
+                        if (!live || !t) {
+                            return;
+                        }
+                        if (tryOpenTslExpandFromPointerTarget(live, t, null)) {
+                            host._tslExpandSuppressClickUntil = Date.now() + 900;
+                            if (navigator.vibrate && typeof navigator.vibrate === 'function') {
+                                try {
+                                    navigator.vibrate(12);
+                                } catch (vErr) { /* optional */ }
+                            }
+                        }
+                    }, TSL_EXPAND_LONG_PRESS_MS);
+                }
+
+                function onPointerMove(ev) {
+                    if (press.pointerId == null || ev.pointerId !== press.pointerId) {
+                        return;
+                    }
+                    var dx = ev.clientX - press.startX;
+                    var dy = ev.clientY - press.startY;
+                    var slop = TSL_EXPAND_LONG_PRESS_MOVE_PX;
+                    if (dx * dx + dy * dy > slop * slop) {
+                        clearPress();
+                    }
+                }
+
+                function onPointerUp(ev) {
+                    if (press.pointerId != null && ev.pointerId === press.pointerId && press.timer) {
+                        host._tslExpandLastOpenPointerType = ev.pointerType || 'touch';
+                    }
+                    clearPress();
+                }
+
+                host.addEventListener('pointerdown', onPointerDown, true);
+                host.addEventListener('pointermove', onPointerMove, true);
+                host.addEventListener('pointerup', onPointerUp, true);
+                host.addEventListener('pointercancel', onPointerUp, true);
+                host.addEventListener('contextmenu', function (ev) {
+                    if (!tslExpandPreferLongPress()) {
+                        return;
+                    }
+                    var scope = tslExpandContentScope(host);
+                    var hit = ev.target.closest(
+                        'img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code]'
+                    );
+                    if (scope && hit && scope.contains(hit)) {
+                        ev.preventDefault();
+                    }
+                }, true);
+            }());
+        }
     }
 
     function bindInDocumentAnchorClicks(root) {
@@ -11831,6 +12043,219 @@
         }
     }
 
+    function bindTslScrollScrubber(scroller) {
+        if (!scroller || scroller._tslScrollScrubberBound || typeof window === 'undefined') {
+            return;
+        }
+        scroller._tslScrollScrubberBound = true;
+
+        var ui = scroller._tslScrollScrubberUi;
+        if (!ui) {
+            var track = document.createElement('div');
+            track.className = 'tsl-scroll-scrubber';
+            track.setAttribute('data-tsl-scroll-scrubber', '');
+            track.setAttribute('role', 'slider');
+            track.setAttribute('aria-label', 'Scroll position');
+            track.setAttribute('aria-valuemin', '0');
+            track.setAttribute('aria-valuemax', '100');
+            track.hidden = true;
+            var thumb = document.createElement('div');
+            thumb.className = 'tsl-scroll-scrubber-thumb';
+            thumb.setAttribute('data-tsl-scroll-scrubber-thumb', '');
+            track.appendChild(thumb);
+            var hint = document.createElement('span');
+            hint.className = 'tsl-scroll-scrubber-hint';
+            hint.setAttribute('data-tsl-scroll-scrubber-hint', '');
+            track.appendChild(hint);
+            document.body.appendChild(track);
+            ui = {
+                scroller: scroller,
+                track: track,
+                thumb: thumb,
+                hint: hint,
+                hideTimer: 0,
+                dragging: false,
+                dragPointerId: null,
+                docMove: null,
+                docUp: null
+            };
+            scroller._tslScrollScrubberUi = ui;
+        } else {
+            ui.scroller = scroller;
+        }
+
+        function scrubberHost() {
+            return ui.scroller;
+        }
+
+        function mobileScrubberActive() {
+            return window.matchMedia
+                && window.matchMedia('(max-width: ' + TSL_COMPACT_PAGER_MAX_WIDTH_PX + 'px)').matches;
+        }
+
+        function scrollRange() {
+            var host = scrubberHost();
+            if (!host) {
+                return 0;
+            }
+            return host.scrollHeight - host.clientHeight;
+        }
+
+        function scrollFrac() {
+            var host = scrubberHost();
+            var range = scrollRange();
+            if (!host || range < 1) {
+                return 0;
+            }
+            return Math.min(1, Math.max(0, host.scrollTop / range));
+        }
+
+        function scrollLabel(frac) {
+            return Math.round(frac * 100) + '%';
+        }
+
+        function paintFrac(frac) {
+            frac = Math.min(1, Math.max(0, frac));
+            ui.track.style.setProperty('--tsl-scroll-scrub-frac', String(frac));
+            ui.hint.textContent = scrollLabel(frac);
+            ui.track.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
+        }
+
+        function syncThumb() {
+            paintFrac(scrollFrac());
+        }
+
+        function hideScrubber() {
+            if (ui.dragging || !mobileScrubberActive()) {
+                return;
+            }
+            ui.track.hidden = true;
+            ui.track.classList.remove('is-active');
+            var host = scrubberHost();
+            if (host) {
+                host.removeAttribute('data-tsl-scroll-scrubber-active');
+            }
+        }
+
+        function showScrubber() {
+            if (!mobileScrubberActive()) {
+                hideScrubber();
+                return;
+            }
+            var host = scrubberHost();
+            if (!host || !host.isConnected || scrollRange() < 24) {
+                ui.track.hidden = true;
+                return;
+            }
+            ui.track.hidden = false;
+            ui.track.classList.add('is-active');
+            host.setAttribute('data-tsl-scroll-scrubber-active', '1');
+            syncThumb();
+            clearTimeout(ui.hideTimer);
+            ui.hideTimer = window.setTimeout(hideScrubber, 2400);
+        }
+
+        function fracFromClientY(clientY) {
+            var rect = ui.track.getBoundingClientRect();
+            if (rect.height < 1) {
+                return scrollFrac();
+            }
+            return Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+        }
+
+        function jumpToFrac(frac) {
+            var host = scrubberHost();
+            var range = scrollRange();
+            if (!host || range < 1) {
+                return;
+            }
+            frac = Math.min(1, Math.max(0, frac));
+            paintFrac(frac);
+            host.scrollTop = Math.round(frac * range);
+        }
+
+        function endDrag() {
+            if (!ui.dragging) {
+                return;
+            }
+            var pointerId = ui.dragPointerId;
+            ui.dragging = false;
+            ui.dragPointerId = null;
+            ui.track.classList.remove('is-dragging');
+            if (ui.docMove) {
+                document.removeEventListener('pointermove', ui.docMove, true);
+            }
+            if (ui.docUp) {
+                document.removeEventListener('pointerup', ui.docUp, true);
+                document.removeEventListener('pointercancel', ui.docUp, true);
+            }
+            if (ui.track.releasePointerCapture && pointerId != null) {
+                try {
+                    ui.track.releasePointerCapture(pointerId);
+                } catch (err) { /* optional */ }
+            }
+            syncThumb();
+            clearTimeout(ui.hideTimer);
+            ui.hideTimer = window.setTimeout(hideScrubber, 1600);
+        }
+
+        if (!ui.track._tslScrollScrubberBound) {
+            ui.track._tslScrollScrubberBound = true;
+            ui.docMove = function (e) {
+                if (!ui.dragging || (ui.dragPointerId != null && e.pointerId !== ui.dragPointerId)) {
+                    return;
+                }
+                clearTimeout(ui.hideTimer);
+                jumpToFrac(fracFromClientY(e.clientY));
+                e.preventDefault();
+            };
+            ui.docUp = function (e) {
+                if (ui.dragPointerId != null && e.pointerId !== ui.dragPointerId) {
+                    return;
+                }
+                endDrag();
+            };
+            ui.track.addEventListener('pointerdown', function (e) {
+                var host = scrubberHost();
+                if (!host || !host.isConnected || e.button != null && e.button !== 0) {
+                    return;
+                }
+                clearTimeout(ui.hideTimer);
+                ui.dragging = true;
+                ui.dragPointerId = e.pointerId;
+                ui.track.classList.add('is-dragging');
+                showScrubber();
+                jumpToFrac(fracFromClientY(e.clientY));
+                document.addEventListener('pointermove', ui.docMove, true);
+                document.addEventListener('pointerup', ui.docUp, true);
+                document.addEventListener('pointercancel', ui.docUp, true);
+                if (ui.track.setPointerCapture) {
+                    try {
+                        ui.track.setPointerCapture(e.pointerId);
+                    } catch (err) { /* optional */ }
+                }
+                e.preventDefault();
+                e.stopPropagation();
+            });
+        }
+
+        scroller.addEventListener('scroll', function () {
+            if (ui.dragging || ui.track.hidden) {
+                return;
+            }
+            syncThumb();
+        }, { passive: true });
+        scroller.addEventListener('touchstart', function () {
+            showScrubber();
+        }, { passive: true, capture: true });
+        scroller.addEventListener('pointerdown', function (e) {
+            if (e.target.closest && e.target.closest('[data-tsl-scroll-scrubber]')) {
+                return;
+            }
+            showScrubber();
+        }, { passive: true, capture: true });
+    }
+
     /** Lab (and hosts): enable stage scrolling for lean scroll layout after mount or pref changes. */
     function syncMountHostLayout(mount) {
         if (!mount || !mount.setAttribute) {
@@ -11843,8 +12268,15 @@
         if (stage) {
             if (scrollActive) {
                 stage.setAttribute('data-tsl-lab-scroll', '1');
+                bindTslScrollScrubber(stage);
             } else {
                 stage.removeAttribute('data-tsl-lab-scroll');
+            }
+        }
+        if (scrollActive) {
+            var readerPage = mount.closest('[data-reader-page]');
+            if (readerPage) {
+                bindTslScrollScrubber(readerPage);
             }
         }
     }
@@ -12681,6 +13113,7 @@
         bindInDocumentAnchorClicks: bindInDocumentAnchorClicks,
         bindFootnoteClicks: bindFootnoteClicks,
         bindTslExpandOverlays: bindTslExpandOverlays,
+        closeAllTslExpandOverlays: closeAllTslExpandOverlays,
         updateTslPrintPageRule: updateTslPrintPageRule,
         prepareTslPrint: prepareTslPrint,
         printDocument: printDocument,

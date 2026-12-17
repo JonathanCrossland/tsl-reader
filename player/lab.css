@@ -1184,10 +1184,6 @@ label.tsl-lab-iconbtn {
 }
 
 @media (max-width: 768px) {
-    .tsl-lab-body[data-tsl-lab-contents-open] .tsl-lab-stage {
-        margin-left: 0;
-    }
-
     .tsl-lab-contents {
         top: env(safe-area-inset-top, 0);
         width: min(18rem, 92vw);
@@ -1367,14 +1363,40 @@ label.tsl-lab-iconbtn {
     font-size: 0.95em;
 }
 
-@media (max-width: 900px) {
-    .tsl-lab-contents {
-        width: min(18rem, 88vw);
-        max-width: min(18rem, 88vw);
+.tsl-lab-contents-scrim {
+    display: none;
+}
+
+.tsl-lab-contents-scrim[hidden] {
+    display: none !important;
+}
+
+@media (max-width: 899px) {
+    .tsl-lab-contents-scrim:not([hidden]) {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 89;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: rgba(28, 25, 23, 0.35);
+        cursor: default;
+    }
+
+    html[data-tsl-reader-theme="dark"] .tsl-lab-contents-scrim:not([hidden]) {
+        background: rgba(0, 0, 0, 0.5);
     }
 
     .tsl-lab-body[data-tsl-lab-contents-open] .tsl-lab-stage {
-        margin-left: min(18rem, 88vw);
+        margin-left: 0;
+    }
+
+    .tsl-lab-contents {
+        z-index: 92;
+        width: min(18rem, 88vw);
+        max-width: min(18rem, 88vw);
+        box-shadow: var(--lab-shadow-md);
     }
 }
 
@@ -1443,9 +1465,16 @@ label.tsl-lab-iconbtn {
     flex: none;
     width: 100%;
     max-width: 100%;
-    padding: max(0.75rem, env(safe-area-inset-top, 0)) max(0.75rem, env(safe-area-inset-right, 0)) 2rem
-        max(0.75rem, env(safe-area-inset-left, 0));
+    padding: max(0.85rem, env(safe-area-inset-top, 0)) max(1.1rem, env(safe-area-inset-right, 0)) 2rem
+        max(1.1rem, env(safe-area-inset-left, 0));
     box-sizing: border-box;
+}
+
+@media (max-width: 899px) {
+    .tsl-lab-mount .document-tsl[data-tsl-layout="scroll"] {
+        padding-left: max(1.2rem, calc(env(safe-area-inset-left, 0) + 0.65rem));
+        padding-right: max(1.2rem, calc(env(safe-area-inset-right, 0) + 0.65rem));
+    }
 }
 
 /* Floating footer (GitHub + Liberapay) */
