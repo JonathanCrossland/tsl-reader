@@ -2614,7 +2614,7 @@
         if (!el || !el.closest) {
             return false;
         }
-        if (el.closest('img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code]')) {
+        if (el.closest('img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code], [data-tsl-expand-comic-panel]')) {
             return true;
         }
         return !!el.closest('a, button, input, textarea, select, [contenteditable="true"], .tsl-expand');
@@ -7756,6 +7756,91 @@
             var label = cap && cap.textContent ? cap.textContent.trim() : '';
             pre.setAttribute('aria-label', label ? 'Expand code: ' + label : 'Expand code block');
         });
+        root.querySelectorAll('.studio-lean-comic-panel').forEach(function (panel, idx) {
+            panel.setAttribute('data-tsl-expand-comic-panel', '1');
+            panel.setAttribute('tabindex', '0');
+            panel.setAttribute('role', 'button');
+            if (!panel.getAttribute('data-tsl-comic-panel-id')) {
+                panel.setAttribute('data-tsl-comic-panel-id', 'panel-' + (idx + 1));
+            }
+            panel.setAttribute('aria-label', 'Expand comic panel');
+        });
+    }
+
+    function comicPanelStyleFractions(panelEl) {
+        var st = panelEl.getAttribute('style') || '';
+        function read(prop) {
+            var re = new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*([\\d.]+)%');
+            var m = st.match(re);
+            return m ? parseFloat(m[1]) / 100 : 0;
+        }
+        var w = read('width');
+        var h = read('height');
+        if (w < 0.001) {
+            w = 0.25;
+        }
+        if (h < 0.001) {
+            h = 0.25;
+        }
+        return { x: read('left'), y: read('top'), w: w, h: h };
+    }
+
+    function comicPageTrimAspect(comicPage) {
+        if (!comicPage) {
+            return 2 / 3;
+        }
+        var st = comicPage.getAttribute('style') || '';
+        var m = st.match(/--comic-aspect:\s*([\d.]+)\s*\/\s*([\d.]+)/);
+        if (m) {
+            var pw = parseFloat(m[1]);
+            var ph = parseFloat(m[2]);
+            if (pw > 0 && ph > 0) {
+                return pw / ph;
+            }
+        }
+        return 2 / 3;
+    }
+
+    function comicPanelContainsPoint(panelFrac, px, py) {
+        return px >= panelFrac.x && px <= panelFrac.x + panelFrac.w
+            && py >= panelFrac.y && py <= panelFrac.y + panelFrac.h;
+    }
+
+    function resolveComicExpandPanel(target) {
+        if (!target || !target.closest) {
+            return null;
+        }
+        var panel = target.closest('[data-tsl-expand-comic-panel]');
+        if (panel) {
+            return panel;
+        }
+        var overlay = target.closest('.studio-lean-comic-overlay');
+        if (!overlay) {
+            return null;
+        }
+        var page = overlay.closest('.studio-lean-comic-page, .tsl-block--comic-page');
+        if (!page) {
+            return null;
+        }
+        var center = comicPanelStyleFractions(overlay);
+        var cx = center.x + center.w / 2;
+        var cy = center.y + center.h / 2;
+        var panels = page.querySelectorAll('.studio-lean-comic-panel');
+        var best = null;
+        var bestArea = Infinity;
+        var i;
+        for (i = 0; i < panels.length; i += 1) {
+            var pf = comicPanelStyleFractions(panels[i]);
+            if (!comicPanelContainsPoint(pf, cx, cy)) {
+                continue;
+            }
+            var area = pf.w * pf.h;
+            if (area < bestArea) {
+                bestArea = area;
+                best = panels[i];
+            }
+        }
+        return best;
     }
 
     function ensureTslExpandOverlay(root) {
@@ -7908,7 +7993,7 @@
         if (!ovl || !ovl.open) {
             return;
         }
-        if (ovl.mode === 'image') {
+        if (ovl.mode === 'image' || ovl.mode === 'comic-panel') {
             ovl.scale = 1;
             ovl.panX = 0;
             ovl.panY = 0;
@@ -8208,6 +8293,69 @@
         });
     }
 
+    function openTslExpandComicPanel(ovl, panelEl) {
+        if (!ovl || !panelEl) {
+            return;
+        }
+        var comicPage = panelEl.closest('.studio-lean-comic-page, .tsl-block--comic-page');
+        if (!comicPage) {
+            return;
+        }
+        closeTslExpand(ovl);
+        ovl.open = true;
+        ovl.mode = 'comic-panel';
+        ovl.previousFocus = document.activeElement;
+        var frac = comicPanelStyleFractions(panelEl);
+        var pageAspect = comicPageTrimAspect(comicPage);
+        ovl.captionEl.hidden = true;
+        ovl.hintEl.hidden = true;
+        setTslExpandToolbarMode(ovl, 'image');
+
+        var pan = document.createElement('div');
+        pan.className = 'tsl-expand-pan';
+        pan.setAttribute('data-tsl-expand-pan', '');
+        var view = document.createElement('div');
+        view.className = 'tsl-expand-comic-panel-view';
+        view.style.setProperty('--comic-panel-x', String(frac.x));
+        view.style.setProperty('--comic-panel-y', String(frac.y));
+        view.style.setProperty('--comic-panel-w', String(frac.w));
+        view.style.setProperty('--comic-panel-h', String(frac.h));
+        view.style.aspectRatio = String((frac.w / frac.h) * pageAspect);
+
+        var stage = document.createElement('div');
+        stage.className = 'tsl-expand-comic-panel-stage studio-lean-comic-page';
+        if (comicPage.classList.contains('tsl-block--comic-page')) {
+            stage.classList.add('tsl-block--comic-page');
+        }
+        var comicStyle = comicPage.getAttribute('style');
+        if (comicStyle) {
+            stage.setAttribute('style', comicStyle);
+        }
+        stage.innerHTML = comicPage.innerHTML;
+
+        view.appendChild(stage);
+        pan.appendChild(view);
+        ovl.bodyEl.appendChild(pan);
+        ovl.imagePan = pan;
+        ovl.imageEl = view;
+        ovl.scale = 1;
+        ovl.panX = 0;
+        ovl.panY = 0;
+        applyTslExpandImageTransform(ovl);
+        bindTslExpandImageGestures(ovl);
+
+        ovl.el.hidden = false;
+        ovl.el.setAttribute('aria-hidden', 'false');
+        ovl.el.setAttribute('aria-label', 'Comic panel preview');
+        ovl.onKeydown = function (e) {
+            if (e.key === 'Escape') {
+                closeTslExpand(ovl);
+            }
+        };
+        document.addEventListener('keydown', ovl.onKeydown);
+        ovl.closeBtn.focus();
+    }
+
     function openTslExpandImage(ovl, fig) {
         if (!ovl || !fig) {
             return;
@@ -8369,7 +8517,7 @@
                     resetTslExpandZoom(live);
                     return;
                 }
-                if (live.mode === 'image') {
+                if (live.mode === 'image' || live.mode === 'comic-panel') {
                     live.scale = Math.min(4, Math.max(1, live.scale * factor));
                     applyTslExpandImageTransform(live);
                     return;
@@ -8394,7 +8542,7 @@
                 return;
             }
             var zoomBtn = e.target.closest('[data-tsl-expand-zoom]');
-            if (zoomBtn && ovl.open && (ovl.mode === 'image' || ovl.mode === 'table')) {
+            if (zoomBtn && ovl.open && (ovl.mode === 'image' || ovl.mode === 'table' || ovl.mode === 'comic-panel')) {
                 e.preventDefault();
                 var kind = zoomBtn.getAttribute('data-tsl-expand-zoom');
                 if (kind === 'in') {
@@ -8468,6 +8616,15 @@
                 openTslExpandCode(live, codePre);
                 return true;
             }
+            var comicPanel = resolveComicExpandPanel(target);
+            if (comicPanel && scope.contains(comicPanel)) {
+                if (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                }
+                openTslExpandComicPanel(live, comicPanel);
+                return true;
+            }
             return false;
         }
 
@@ -8514,6 +8671,12 @@
             if (codePre && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 openTslExpandCode(live, codePre);
+                return;
+            }
+            var comicPanel = resolveComicExpandPanel(e.target);
+            if (comicPanel && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                openTslExpandComicPanel(live, comicPanel);
             }
         }
 
@@ -8558,8 +8721,9 @@
                         return;
                     }
                     var hit = ev.target.closest(
-                        'img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code]'
+                        'img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code], [data-tsl-expand-comic-panel], .studio-lean-comic-overlay'
                     );
+                    hit = resolveComicExpandPanel(hit || ev.target) || hit;
                     if (!hit || !scope.contains(hit)) {
                         return;
                     }
@@ -8617,8 +8781,9 @@
                     }
                     var scope = tslExpandContentScope(host);
                     var hit = ev.target.closest(
-                        'img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code]'
+                        'img[data-tsl-expand-image], table[data-tsl-expand-table], pre[data-tsl-expand-code], [data-tsl-expand-comic-panel], .studio-lean-comic-overlay'
                     );
+                    hit = resolveComicExpandPanel(hit || ev.target) || hit;
                     if (scope && hit && scope.contains(hit)) {
                         ev.preventDefault();
                     }
@@ -11602,7 +11767,10 @@
                 + comicVoiceCssVars(voice, fh) + '">'
                 + escComicHtml(String(voice.text || '')) + '</div>';
         }
-        return '<div class="studio-lean-comic-panel" style="left:' + comicPct(rect.x, pageW)
+        var panelId = node && node.id != null && String(node.id) !== '' ? String(node.id) : '';
+        return '<div class="studio-lean-comic-panel" data-tsl-expand-comic-panel="1"'
+            + (panelId ? ' data-tsl-comic-panel-id="' + escComicHtml(panelId) + '"' : '')
+            + ' tabindex="0" role="button" aria-label="Expand comic panel" style="left:' + comicPct(rect.x, pageW)
             + ';top:' + comicPct(rect.y, pageH)
             + ';width:' + comicPct(rect.w, pageW)
             + ';height:' + comicPct(rect.h, pageH) + '">'
