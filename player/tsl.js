@@ -1891,6 +1891,8 @@
     var TSL_EXPAND_LONG_PRESS_MOVE_PX = 14;
     /** Subtracted from measured body budget so pagination stays inside the footer (subpixel/fonts). */
     var TSL_PAGE_FLOW_SLACK_PX = 3;
+    /** Bump when pagination or hint replay logic changes — invalidates localStorage hint caches. */
+    var TSL_PAGE_HINTS_RECORD_VERSION = 2;
     /** Progressive mounts (data-tsl-progressive): pages shown before the rest paginates. */
     var TSL_PREVIEW_PAGES = 2;
     /** Main-thread budget per pagination slice, so input and paint stay responsive. */
@@ -2176,6 +2178,40 @@
     var BOOK_SHIFT_EASE = 'cubic-bezier(.22,.61,.36,1)';
     var BOOK_PERSPECTIVE_PX = 2400;
 
+    function pagerPageTurnAnimEnabled(root) {
+        if (!root || root.getAttribute('data-tsl-layout') !== 'pages') {
+            return false;
+        }
+        if (root.hasAttribute('data-tsl-print-all')
+            || (typeof document !== 'undefined'
+                && document.documentElement.hasAttribute('data-tsl-printing'))) {
+            return false;
+        }
+        if (typeof Element.prototype.animate !== 'function') {
+            return false;
+        }
+        if (typeof window !== 'undefined' && window.matchMedia
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            return false;
+        }
+        var m = root.getAttribute('data-tsl-page-turn');
+        return m === 'turn' || m === 'slide' || m === 'fade';
+    }
+
+    function pagerTurnStepFromPagesEl(pagesEl) {
+        if (!pagesEl || !pagesEl.querySelector) {
+            return null;
+        }
+        var active = pagesEl.querySelector('.tsl-spread.is-active, .tsl-page.is-active');
+        if (!active) {
+            return null;
+        }
+        if (active.classList.contains('tsl-page')) {
+            return active.closest('.tsl-spread') || active;
+        }
+        return active;
+    }
+
     /**
      * Book page turns (turn / slide / fade). Snapshots of the old and new pages animate in
      * an overlay layer inside the pager viewport, which is removed when the effect ends.
@@ -2185,7 +2221,7 @@
         var current = null;
 
         function mode() {
-            if (root.getAttribute('data-tsl-layout') !== 'pages' || tslCompactPagerHost()
+            if (root.getAttribute('data-tsl-layout') !== 'pages'
                 || root.hasAttribute('data-tsl-print-all')
                 || document.documentElement.hasAttribute('data-tsl-printing')
                 || typeof Element.prototype.animate !== 'function') {
@@ -4197,6 +4233,12 @@
         root._tslPagerGoToElement = goToElement;
         root._tslPagerInfo = pagerInfo;
         root._tslPagerStepForElement = stepForElement;
+        root._tslPagerBookFxPrepare = function (stepEl, dir) {
+            return bookFx.prepare(stepEl, dir);
+        };
+        root._tslPagerBookFxFinish = function () {
+            bookFx.finish();
+        };
         root._tslPagerSetOnChange = function (fn) {
             root._tslPagerChangeFn = typeof fn === 'function' ? fn : null;
             if (root._tslPagerChangeFn) {
@@ -5686,12 +5728,7 @@
             }
             writePageHintRecord(true);
             if (mount) {
-                mount._tslLayoutHints = {
-                    v: 1,
-                    done: true,
-                    fingerprint: layoutFingerprint(header, blocks.length),
-                    pages: pageHints
-                };
+                mount._tslLayoutHints = pageHintRecordPayload(true);
             }
             pages = pages.filter(function (p) { return p.blank || p.body.childNodes.length > 0; });
             pages.forEach(function (pg) {
@@ -5725,20 +5762,17 @@
         });
         return root;
 
-        function pageHintStorageKey() {
+        function pageHintLayoutSignature() {
             var prefs = getReadingPrefs();
             var trim = page.trimMM || {};
             var margins = page.marginsMM || {};
-            var first = blocks[0] && blocks[0].id ? blocks[0].id : '';
-            var last = blocks.length ? blocks[blocks.length - 1] : null;
-            var lastId = last && last.id ? last.id : '';
-            return 'tsl:page-hints:' + [
-                blocks.length,
-                first,
-                lastId,
+            return [
                 layoutMode,
                 prefs.size,
                 prefs.font,
+                prefs.dyslexiaFont ? 1 : 0,
+                prefs.highContrast ? 1 : 0,
+                prefs.theme || 'light',
                 trim.width,
                 trim.height,
                 margins.top,
@@ -5753,9 +5787,49 @@
                 ty.hyphenation ? 1 : 0,
                 page.usePrintGutters ? 1 : 0,
                 getPageFit(),
+                prefs.pageTurn || 'off',
+                root.getAttribute('data-tsl-page-view') || 'single',
                 layoutHintDefaults ? 0 : (tslCompactPagerHost() ? 1 : 0),
                 mount && mount._tslViewVersion ? mount._tslViewVersion : ''
             ].join('|');
+        }
+
+        function pageHintStorageKey() {
+            var first = blocks[0] && blocks[0].id ? blocks[0].id : '';
+            var last = blocks.length ? blocks[blocks.length - 1] : null;
+            var lastId = last && last.id ? last.id : '';
+            return 'tsl:page-hints:v' + TSL_PAGE_HINTS_RECORD_VERSION + ':' + [
+                blocks.length,
+                first,
+                lastId,
+                pageHintLayoutSignature()
+            ].join('|');
+        }
+
+        function pageHintRecordPayload(done) {
+            return {
+                v: TSL_PAGE_HINTS_RECORD_VERSION,
+                done: !!done,
+                fingerprint: layoutFingerprint(header, blocks.length),
+                layoutSig: pageHintLayoutSignature(),
+                pages: pageHints
+            };
+        }
+
+        function storedPageHintsUsable(stored) {
+            if (!stored || !stored.pages || !stored.pages.length) {
+                return false;
+            }
+            if (stored.v !== TSL_PAGE_HINTS_RECORD_VERSION) {
+                return false;
+            }
+            if (stored.fingerprint !== layoutFingerprint(header, blocks.length)) {
+                return false;
+            }
+            if (stored.layoutSig && stored.layoutSig !== pageHintLayoutSignature()) {
+                return false;
+            }
+            return true;
         }
 
         function noteSlice(block, a, bEnd, rowClass, wordCount, kind) {
@@ -5850,7 +5924,7 @@
             if (!pageHintKey || pageHintsFromCache) {
                 return;
             }
-            saveStored(pageHintKey, { v: 1, done: !!done, pages: pageHints });
+            saveStored(pageHintKey, pageHintRecordPayload(done));
         }
 
         function hintsCoverBook(hintPages) {
@@ -6032,8 +6106,21 @@
             function hintIsSolo(h) {
                 return !!(h && h.cover) || !!(h && h.bleed && !h.keep);
             }
-            function showAt(pageIndex) {
+            function showAt(pageIndex, opts) {
+                opts = opts || {};
+                var prevLogical = logical;
                 logical = Math.max(0, Math.min(hintPages.length - 1, pageIndex));
+                var dir = logical > prevLogical ? 1 : (logical < prevLogical ? -1 : 0);
+                var animate = !!opts.animate && dir !== 0 && pagerPageTurnAnimEnabled(root);
+                var playFx = null;
+                if (animate && typeof root._tslPagerBookFxPrepare === 'function') {
+                    var oldStep = pagerTurnStepFromPagesEl(pagesEl);
+                    if (oldStep) {
+                        playFx = root._tslPagerBookFxPrepare(oldStep, dir);
+                    }
+                } else if (typeof root._tslPagerBookFxFinish === 'function') {
+                    root._tslPagerBookFxFinish();
+                }
                 var size = stepSize();
                 var start = logical;
                 var end = logical + 1;
@@ -6074,6 +6161,11 @@
                 list.forEach(function (pg) {
                     spreadEl = appendComposedPage(pagesEl, pg, spreadEl, hintPages.length);
                 });
+                if (typeof root._tslExpandRestamp === 'function') {
+                    root._tslExpandRestamp();
+                } else {
+                    tslExpandRestampForHost(root);
+                }
                 var pageNo = hintPages[logical].n;
                 var el = pagesEl.querySelector('[data-tsl-page-no="' + pageNo + '"]');
                 var step = typeof root._tslPagerStepForElement === 'function'
@@ -6081,6 +6173,14 @@
                     : 0;
                 if (typeof root._tslPagerGoToIndex === 'function') {
                     root._tslPagerGoToIndex(step < 0 ? 0 : step, { animate: false });
+                }
+                if (playFx) {
+                    var newStep = pagerTurnStepFromPagesEl(pagesEl);
+                    if (newStep) {
+                        playFx(newStep);
+                    } else if (typeof root._tslPagerBookFxFinish === 'function') {
+                        root._tslPagerBookFxFinish();
+                    }
                 }
                 saveStored(pageHintKey + ':at', pageNo);
             }
@@ -6097,7 +6197,7 @@
                     }
                     next = hintPages.length - 1;
                 }
-                showAt(next);
+                showAt(next, { animate: true });
                 return true;
             };
             root._tslHintChrome = function (status, prevBtn, nextBtn, setArrowAtEnd) {
@@ -6130,15 +6230,15 @@
                     }
                 }
                 if (action === 'chapter-prev' && current > 0) {
-                    showAt(headings[current - 1].i);
+                    showAt(headings[current - 1].i, { animate: true });
                     return true;
                 }
                 if (action === 'chapter-next' && current < headings.length - 1) {
-                    showAt(headings[current + 1].i);
+                    showAt(headings[current + 1].i, { animate: true });
                     return true;
                 }
                 if (action === 'chapter-start') {
-                    showAt(headings[current].i);
+                    showAt(headings[current].i, { animate: true });
                     return true;
                 }
                 return false;
@@ -6152,7 +6252,7 @@
                 if (at < 0) {
                     return false;
                 }
-                showAt(at);
+                showAt(at, { animate: true });
                 return true;
             };
             root._tslMaterializeAllHints = function () {
@@ -6163,6 +6263,11 @@
                 hintPages.forEach(function (h) {
                     spreadEl = appendComposedPage(pagesEl, pageFromHint(h), spreadEl, hintPages.length);
                 });
+                if (typeof root._tslExpandRestamp === 'function') {
+                    root._tslExpandRestamp();
+                } else {
+                    tslExpandRestampForHost(root);
+                }
                 if (typeof root._tslPagerRefresh === 'function') {
                     root._tslPagerRefresh();
                 }
@@ -6208,8 +6313,7 @@
         }
         if (pageHintKey && !tslAuthorPrintLayout() && !optimisePass) {
             var storedHints = loadStored(pageHintKey, null);
-            if (storedHints && storedHints.pages && storedHints.pages.length
-                && (storedHints.done || hintsCoverBook(storedHints.pages))) {
+            if (storedHints && storedHints.done && storedPageHintsUsable(storedHints)) {
                 var cachedPagesEl = document.createElement('div');
                 cachedPagesEl.className = 'tsl-pages';
                 root.removeAttribute('data-tsl-paginating');
@@ -6218,7 +6322,12 @@
                 notifyTslRender(mount, 'complete', root);
                 return root;
             }
-            var resumeAt = storedHints && storedHints.pages ? resumeBlockIndex(storedHints.pages) : -1;
+            if (storedHints && !storedPageHintsUsable(storedHints) && pageHintKey) {
+                saveStored(pageHintKey, null);
+                saveStored(pageHintKey + ':at', null);
+            }
+            var resumeAt = storedHints && storedPageHintsUsable(storedHints) && storedHints.pages
+                ? resumeBlockIndex(storedHints.pages) : -1;
             if (resumeAt > 0) {
                 pageHintsFromCache = true;
                 storedHints.pages.forEach(function (h) {
@@ -8632,6 +8741,25 @@
             || host;
     }
 
+    function tslExpandRestampForHost(host) {
+        if (!host || !host.querySelectorAll) {
+            return;
+        }
+        stampTslExpandTargets(host);
+        var shell = host.closest && host.closest('.document-tsl');
+        if (shell && shell !== host) {
+            stampTslExpandTargets(shell);
+        }
+        var lean = host.querySelector('.studio-lean-tsl');
+        if (lean) {
+            stampTslExpandTargets(lean);
+        }
+        var pages = host.querySelector('.tsl-pages');
+        if (pages) {
+            stampTslExpandTargets(pages);
+        }
+    }
+
     function stampTslExpandTargets(root) {
         if (!root || !root.querySelectorAll) {
             return;
@@ -9421,6 +9549,9 @@
             return;
         }
         var host = ovl.host;
+        host._tslExpandRestamp = function () {
+            tslExpandRestampForHost(host);
+        };
 
         if (!host._tslExpandAdjustZoom) {
             host._tslExpandAdjustZoom = function (factor) {
@@ -9555,7 +9686,13 @@
                     return;
                 }
                 if (host._tslExpandLastOpenPointerType && host._tslExpandLastOpenPointerType !== 'mouse') {
-                    return;
+                    var expandHit = e.target.closest(
+                        'img[data-tsl-expand-image], table[data-tsl-expand-table],'
+                        + ' pre[data-tsl-expand-code], [data-tsl-expand-comic-panel]'
+                    );
+                    if (expandHit) {
+                        return;
+                    }
                 }
             }
             tryOpenTslExpandFromPointerTarget(live, e.target, e);
@@ -14219,6 +14356,8 @@
         bindInDocumentAnchorClicks: bindInDocumentAnchorClicks,
         bindFootnoteClicks: bindFootnoteClicks,
         bindTslExpandOverlays: bindTslExpandOverlays,
+        stampTslExpandTargets: stampTslExpandTargets,
+        tslExpandRestampForHost: tslExpandRestampForHost,
         closeAllTslExpandOverlays: closeAllTslExpandOverlays,
         updateTslPrintPageRule: updateTslPrintPageRule,
         prepareTslPrint: prepareTslPrint,

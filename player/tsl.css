@@ -553,11 +553,21 @@
         0
     );
     opacity: calc(1 - 0.07 * var(--tsl-pager-slide-off, 0));
-    transition:
-        transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
     backface-visibility: hidden;
     will-change: transform, opacity;
+}
+
+/* Carousel slide is a fallback only when page-turn is off; T-menu turn/slide/fade uses .tsl-book-fx. */
+.tsl-root[data-tsl-compact-pager="1"][data-tsl-pager-flow="horizontal"][data-tsl-layout="pages"]:not([data-tsl-page-turn="off"])
+    .tsl-page:not([aria-hidden="true"]) {
+    transition: none;
+    opacity: 1;
+}
+
+.tsl-root[data-tsl-compact-pager="1"][data-tsl-pager-flow="horizontal"][data-tsl-layout="pages"][data-tsl-page-turn="off"]
+    .tsl-page:not([aria-hidden="true"]) {
+    transition: none;
+    opacity: 1;
 }
 
 .tsl-root[data-tsl-compact-pager="1"][data-tsl-layout="pages"] .tsl-page:not([data-tsl-full-bleed="1"]) {
