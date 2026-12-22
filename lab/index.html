@@ -7,8 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="../images/talesmith.svg">
     <link rel="alternate icon" type="image/png" href="../images/talesmith.png" sizes="240x240">
     <link rel="apple-touch-icon" href="../images/talesmith.png">
-    <link rel="stylesheet" href="../player/tsl.css?v=20261220f">
-    <link rel="stylesheet" href="../player/lab.css?v=20261217f">
+    <link rel="stylesheet" href="../player/tsl.css?v=20261222l">
+    <link rel="stylesheet" href="../player/lab.css?v=20261222l">
     <script>
     /* Stamp the saved reader theme on <html> before first paint so lab chrome and page
        agree on load/refresh (lab.js keeps it in sync on tsl:readingprefs). */
@@ -35,7 +35,16 @@
                 <h2 class="tsl-lab-contents-title">Contents</h2>
                 <button type="button" class="tsl-lab-contents-close" data-tsl-contents-close aria-label="Hide contents">×</button>
             </div>
+            <div class="tsl-lab-contents-tabs" role="tablist" aria-label="Contents panel">
+                <button type="button" class="tsl-lab-contents-tab is-on" role="tab" aria-selected="true" data-tsl-contents-tab="contents">Contents</button>
+                <button type="button" class="tsl-lab-contents-tab" role="tab" aria-selected="false" data-tsl-contents-tab="versions">Versions</button>
+            </div>
+            <label class="tsl-lab-contents-filter">
+                <span class="tsl-lab-contents-filter-label">Filter headings</span>
+                <input type="search" data-tsl-contents-filter placeholder="Filter headings" autocomplete="off">
+            </label>
             <nav class="tsl-lab-toc" data-tsl-lab-toc aria-label="Table of contents"></nav>
+            <nav class="tsl-lab-toc" data-tsl-lab-versions hidden aria-label="Version changes"></nav>
         </aside>
         <main class="tsl-lab-stage" data-tsl-fit-container>
             <div class="tsl-lab-mount" data-tsl-mount data-tsl-progressive></div>
@@ -229,10 +238,10 @@
         };
     })(window);
     </script>
-    <script src="../player/tsl.js?v=20261220f"></script>
+    <script src="../player/tsl.js?v=20261222l"></script>
     <script src="lab-rules.js"></script>
     <script src="lab-documents.js"></script>
-    <script src="lab.js?v=20261217f"></script>
+    <script src="lab.js?v=20261222l"></script>
     <div class="tsl-lab-float">
         <a class="tsl-lab-float-link" href="https://github.com/JonathanCrossland/tsl-reader" rel="noopener noreferrer" target="_blank">
             <svg class="tsl-lab-float-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

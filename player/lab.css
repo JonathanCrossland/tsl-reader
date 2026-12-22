@@ -1291,6 +1291,64 @@ label.tsl-lab-iconbtn {
     color: var(--lab-ink);
 }
 
+.tsl-lab-contents-tabs {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0.45rem 0.75rem 0;
+}
+
+.tsl-lab-contents-tab {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--lab-ink-muted);
+    font: inherit;
+    font-size: 0.8rem;
+    padding: 0.25rem 0.4rem;
+    cursor: pointer;
+}
+
+.tsl-lab-contents-tab.is-on {
+    color: var(--lab-ink);
+    border-bottom-color: var(--lab-accent, #1d4ed8);
+}
+
+.tsl-lab-contents-filter {
+    display: block;
+    padding: 0.45rem 0.75rem 0;
+}
+
+.tsl-lab-contents-filter-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+}
+
+.tsl-lab-contents-filter input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--lab-border);
+    border-radius: var(--lab-radius-sm);
+    background: var(--lab-surface);
+    color: var(--lab-ink);
+    font: inherit;
+    font-size: 0.8125rem;
+}
+
+.tsl-lab-version-group {
+    margin: 0 0 0.75rem;
+}
+
+.tsl-lab-version-group h3 {
+    margin: 0.35rem 0.35rem 0.2rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--lab-ink-muted);
+}
+
 .tsl-lab-toc {
     flex: 1 1 auto;
     min-height: 0;
@@ -1314,6 +1372,10 @@ label.tsl-lab-iconbtn {
     border-radius: var(--lab-radius-sm);
     color: var(--lab-ink);
     text-decoration: none;
+}
+
+.tsl-lab-toc-link[hidden] {
+    display: none;
 }
 
 .tsl-lab-toc-label {
@@ -1531,6 +1593,29 @@ label.tsl-lab-iconbtn {
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
+}
+
+html[data-tsl-printing] .tsl-lab-fab-root,
+html[data-tsl-printing] .tsl-lab-float,
+html[data-tsl-printing] .tsl-lab-contents {
+    display: none !important;
+}
+
+html[data-tsl-printing],
+html[data-tsl-printing] body {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+
+html[data-tsl-printing] .tsl-lab-body,
+html[data-tsl-printing] .tsl-lab-stage,
+html[data-tsl-printing] .tsl-lab-mount {
+    flex: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
 }
 
 @media print {

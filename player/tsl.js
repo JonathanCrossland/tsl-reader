@@ -316,7 +316,8 @@
     var MERGE_COMPUTED = {
         runningheader: 1, runninghead: 1, running: 1, pageside: 1, side: 1, pageno: 1, page: 1,
         pagecount: 1, pages: 1, title: 1, wordcount: 1, wordcountrounded: 1, lines: 1,
-        date: 1, publisheddate: 1, time: 1, datetime: 1, authorlastname: 1, authoralias: 1
+        date: 1, publisheddate: 1, time: 1, datetime: 1, authorlastname: 1, authoralias: 1,
+        version: 1
     };
 
     function collectMergeTokens(node, out) {
@@ -494,10 +495,13 @@
             return new Date().toLocaleString();
         }
         if (key === 'version') {
-            if (ctx.version) {
+            if (ctx && ctx.keepVersionToken) {
+                return null;
+            }
+            if (ctx && ctx.version) {
                 return String(ctx.version);
             }
-            return '1.0';
+            return '0.0';
         }
         if (values[key] !== undefined) {
             return values[key];
@@ -4323,9 +4327,37 @@
         return (parseInt(pa[1], 10) || 0) - (parseInt(pb[1], 10) || 0);
     }
 
+    function tslDocumentBaseVersion(header) {
+        var raw = header && header.documentVersions;
+        if (raw && tslVersionLabelOk(raw.base)) {
+            return String(raw.base);
+        }
+        var labels = [];
+        if (raw && Array.isArray(raw.labels)) {
+            raw.labels.forEach(function (item) {
+                var label = String(item || '').trim();
+                if (tslVersionLabelOk(label) && labels.indexOf(label) === -1) {
+                    labels.push(label);
+                }
+            });
+        }
+        if (labels.indexOf('0.0') !== -1) {
+            return '0.0';
+        }
+        if (labels.indexOf('1.0') !== -1) {
+            return '1.0';
+        }
+        if (labels.length) {
+            labels.sort(tslCompareVersionLabels);
+            return labels[0];
+        }
+        return '0.0';
+    }
+
     function tslDocumentVersionState(header) {
         var raw = header && header.documentVersions;
-        var labels = ['1.0'];
+        var base = tslDocumentBaseVersion(header);
+        var labels = [base];
         if (raw && Array.isArray(raw.labels)) {
             raw.labels.forEach(function (item) {
                 var label = String(item || '').trim();
@@ -4335,7 +4367,7 @@
             });
         }
         labels.sort(tslCompareVersionLabels);
-        return { labels: labels, current: labels[labels.length - 1] };
+        return { labels: labels, current: labels[labels.length - 1], base: base };
     }
 
     function tslLatestDocumentVersion(header) {
@@ -4367,6 +4399,7 @@
     function tslBlocksForDocumentVersion(blocks, header, version) {
         var list = Array.isArray(blocks) ? blocks : [];
         var view = tslVersionLabelOk(version) ? String(version) : tslLatestDocumentVersion(header);
+        var base = tslDocumentBaseVersion(header);
         var variants = {};
         list.forEach(function (block) {
             if (!block || !tslVersionLabelOk(block.version) || !block.of) {
@@ -4384,7 +4417,7 @@
                 return;
             }
             var chosen = block;
-            if (view !== '1.0' && variants[String(block.id)]) {
+            if (view !== base && variants[String(block.id)]) {
                 variants[String(block.id)].forEach(function (variant) {
                     if (tslCompareVersionLabels(variant.version, view) > 0) {
                         return;
@@ -4425,15 +4458,423 @@
         return root || mount;
     }
 
+    function tslVersionedBlockMap(blocks, header) {
+        var map = {};
+        var list = Array.isArray(blocks) ? blocks : [];
+        var base = tslDocumentBaseVersion(header);
+        list.forEach(function (block) {
+            if (!block || !block.id) {
+                return;
+            }
+            if (tslVersionLabelOk(block.version) && block.of) {
+                map[String(block.id)] = String(block.version);
+                map[String(block.of)] = map[String(block.of)] || base;
+            }
+        });
+        return map;
+    }
+
+    function tslBlockVersionFamily(blocks, blockId, header) {
+        var list = Array.isArray(blocks) ? blocks : [];
+        var baseId = String(blockId || '');
+        var found = null;
+        list.forEach(function (block) {
+            if (block && String(block.id) === baseId) {
+                found = block;
+            }
+        });
+        if (found && tslVersionLabelOk(found.version) && found.of) {
+            baseId = String(found.of);
+        }
+        var base = null;
+        var variants = [];
+        list.forEach(function (block) {
+            if (!block) {
+                return;
+            }
+            if (String(block.id) === baseId && !(tslVersionLabelOk(block.version) && block.of)) {
+                base = block;
+            }
+            if (tslVersionLabelOk(block.version) && String(block.of) === baseId) {
+                variants.push(block);
+            }
+        });
+        var versions = [];
+        if (base) {
+            versions.push({ label: tslDocumentBaseVersion(header), block: base });
+        }
+        variants.sort(function (a, b) {
+            return tslCompareVersionLabels(a.version, b.version);
+        }).forEach(function (block) {
+            versions.push({ label: String(block.version), block: block });
+        });
+        return { baseId: baseId, versions: versions };
+    }
+
+    function tslVersionPreviewText(block) {
+        var raw = String((block && (block.text || block.title || block.caption)) || '');
+        return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function tslResolvePreviewText(mount, block, versionLabel) {
+        var header = mount && mount._tslParsed && mount._tslParsed.header ? mount._tslParsed.header : {};
+        var raw = tslVersionPreviewText(block);
+        var resolved = resolveFields(raw, {
+            values: mergeFieldValues(header),
+            version: versionLabel || tslDocumentBaseVersion(header),
+            keepVersionToken: false
+        });
+        return String(resolved || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function tslToggleBlockVersionPreview(mount, el) {
+        if (!mount || !el || !mount._tslParsed) {
+            return;
+        }
+        var existing = el.querySelector('.tsl-version-preview');
+        if (existing) {
+            existing.remove();
+            el.classList.remove('is-version-preview');
+            return;
+        }
+        var id = el.getAttribute('data-tsl-block-id') || el.getAttribute('data-block-id') || '';
+        var family = tslBlockVersionFamily(mount._tslParsed.blocks, id, mount._tslParsed.header);
+        var shown = el.getAttribute('data-tsl-block-version') || mount._tslViewVersion || tslDocumentBaseVersion(mount._tslParsed.header);
+        var others = family.versions.filter(function (item) {
+            return item.label !== shown;
+        });
+        if (!others.length) {
+            return;
+        }
+        var preview = document.createElement('div');
+        preview.className = 'tsl-version-preview';
+        preview.setAttribute('role', 'dialog');
+        preview.setAttribute('aria-label', 'Other version of this block');
+        function show(item) {
+            preview.textContent = '';
+            var label = document.createElement('div');
+            label.className = 'tsl-version-preview-label';
+            label.textContent = 'Version ' + item.label;
+            var body = document.createElement('div');
+            body.className = 'tsl-version-preview-body';
+            body.textContent = tslResolvePreviewText(mount, item.block, item.label) || '(empty)';
+            preview.appendChild(label);
+            if (others.length > 1) {
+                var picks = document.createElement('div');
+                picks.className = 'tsl-version-preview-picks';
+                others.forEach(function (choice) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.textContent = choice.label;
+                    btn.addEventListener('click', function (ev) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        show(choice);
+                    });
+                    picks.appendChild(btn);
+                });
+                preview.appendChild(picks);
+            }
+            preview.appendChild(body);
+        }
+        show(others[others.length - 1]);
+        el.classList.add('is-version-preview');
+        el.appendChild(preview);
+        tslBindVersionPreviewDismiss();
+    }
+
+    function tslCloseVersionPreviews(except) {
+        document.querySelectorAll('.tsl-version-preview').forEach(function (preview) {
+            if (except && preview === except) {
+                return;
+            }
+            var host = preview.parentElement;
+            preview.remove();
+            if (host) {
+                host.classList.remove('is-version-preview');
+            }
+        });
+    }
+
+    function tslBindVersionPreviewDismiss() {
+        if (document._tslVersionPreviewDismiss) {
+            return;
+        }
+        document._tslVersionPreviewDismiss = true;
+        document.addEventListener('mousedown', function (e) {
+            if (!document.querySelector('.tsl-version-preview')) {
+                return;
+            }
+            if (e.target.closest && (e.target.closest('.tsl-version-preview') || e.target.closest('.tsl-version-mark'))) {
+                return;
+            }
+            tslCloseVersionPreviews();
+        });
+    }
+
+    function tslPulseBlock(el) {
+        if (!el) {
+            return;
+        }
+        el.classList.remove('tsl-version-pulse');
+        void el.offsetWidth;
+        el.classList.add('tsl-version-pulse');
+        window.setTimeout(function () {
+            el.classList.remove('tsl-version-pulse');
+        }, 1200);
+    }
+
+    function tslShowBlockVersionPreview(mount, el, versionLabel) {
+        if (!mount || !el || !mount._tslParsed) {
+            return;
+        }
+        var view = mount._tslViewVersion || tslDocumentBaseVersion(mount._tslParsed.header);
+        if (!versionLabel || versionLabel === view) {
+            tslCloseVersionPreviews();
+            return;
+        }
+        tslCloseVersionPreviews();
+        var id = el.getAttribute('data-tsl-block-id') || el.getAttribute('data-block-id') || '';
+        var family = tslBlockVersionFamily(mount._tslParsed.blocks, id, mount._tslParsed.header);
+        var item = null;
+        family.versions.forEach(function (choice) {
+            if (choice.label === versionLabel) {
+                item = choice;
+            }
+        });
+        if (!item) {
+            return;
+        }
+        var preview = document.createElement('div');
+        preview.className = 'tsl-version-preview';
+        preview.setAttribute('role', 'dialog');
+        var label = document.createElement('div');
+        label.className = 'tsl-version-preview-label';
+        label.textContent = 'Version ' + item.label;
+        var body = document.createElement('div');
+        body.className = 'tsl-version-preview-body';
+        body.textContent = tslResolvePreviewText(mount, item.block, item.label) || '(empty)';
+        preview.appendChild(label);
+        preview.appendChild(body);
+        el.classList.add('is-version-preview');
+        el.appendChild(preview);
+        tslBindVersionPreviewDismiss();
+    }
+
+    function tslCollectVersionChanges(blocks, header) {
+        var list = Array.isArray(blocks) ? blocks : [];
+        var values = mergeFieldValues(header || {});
+        function changeText(block, versionLabel) {
+            var raw = tslVersionPreviewText(block);
+            var resolved = resolveFields(raw, {
+                values: values,
+                version: versionLabel || tslDocumentBaseVersion(header),
+                keepVersionToken: false
+            });
+            return String(resolved || '').replace(/\s+/g, ' ').trim();
+        }
+        var bases = {};
+        list.forEach(function (block) {
+            if (block && block.id && !(tslVersionLabelOk(block.version) && block.of)) {
+                bases[String(block.id)] = block;
+            }
+        });
+        var groups = {};
+        list.forEach(function (block) {
+            if (!block || !tslVersionLabelOk(block.version) || !block.of) {
+                return;
+            }
+            var label = String(block.version);
+            if (!groups[label]) {
+                groups[label] = [];
+            }
+            groups[label].push({
+                id: String(block.of),
+                text: changeText(block, label) || changeText(bases[String(block.of)], tslDocumentBaseVersion(header)) || 'Changed block'
+            });
+        });
+        Object.keys(bases).forEach(function (baseId) {
+            var hasVariant = list.some(function (block) {
+                return block && tslVersionLabelOk(block.version) && String(block.of) === baseId;
+            });
+            if (!hasVariant) {
+                return;
+            }
+            var baseLabel = tslDocumentBaseVersion(header);
+            if (!groups[baseLabel]) {
+                groups[baseLabel] = [];
+            }
+            groups[baseLabel].push({
+                id: baseId,
+                text: changeText(bases[baseId], baseLabel) || 'Changed block'
+            });
+        });
+        return Object.keys(groups).sort(tslCompareVersionLabels).map(function (label) {
+            return { version: label, items: groups[label] };
+        });
+    }
+
+    function tslJumpToDocumentBlock(mount, blockId, versionLabel) {
+        if (!mount || !blockId) {
+            return false;
+        }
+        var family = mount._tslParsed ? tslBlockVersionFamily(mount._tslParsed.blocks, blockId, mount._tslParsed.header) : { baseId: String(blockId), versions: [] };
+        var ids = [String(blockId), family.baseId];
+        family.versions.forEach(function (item) {
+            if (item.block && item.block.id) {
+                ids.push(String(item.block.id));
+            }
+        });
+        var target = null;
+        ids.forEach(function (id) {
+            if (target || !id) {
+                return;
+            }
+            target = mount.querySelector('[data-tsl-block-id="' + id + '"], [data-block-id="' + id + '"]');
+        });
+        if (!target) {
+            return false;
+        }
+        var jumped = false;
+        if (typeof navigateToInDocumentAnchor === 'function') {
+            var root = target.closest('.tsl-root') || mount.querySelector('.tsl-root') || mount;
+            jumped = !!navigateToInDocumentAnchor(target, root, { animate: true });
+        }
+        if (!jumped && typeof scrollTslElementIntoView === 'function') {
+            jumped = !!scrollTslElementIntoView(target, { behavior: 'smooth', block: 'center' });
+        }
+        if (!jumped) {
+            target.scrollIntoView({ block: 'center' });
+        }
+        tslPulseBlock(target);
+        tslShowBlockVersionPreview(mount, target, versionLabel);
+        return true;
+    }
+
+    function tslDecorateVersionedBlocks(mount, root) {
+        if (!mount || !root || !mount._tslParsed) {
+            return;
+        }
+        var map = tslVersionedBlockMap(mount._tslParsed.blocks, mount._tslParsed.header);
+        var view = mount._tslViewVersion || tslDocumentBaseVersion(mount._tslParsed.header);
+        root.querySelectorAll('[data-tsl-block-id], [data-block-id]').forEach(function (el) {
+            var id = el.getAttribute('data-tsl-block-id') || el.getAttribute('data-block-id') || '';
+            if (!id || !map[id]) {
+                return;
+            }
+            var shown = map[id] || view;
+            (mount._tslParsed.blocks || []).forEach(function (item) {
+                if (item && String(item.id) === String(id) && tslVersionLabelOk(item.version) && item.of) {
+                    shown = String(item.version);
+                }
+            });
+            el.setAttribute('data-tsl-versioned', '1');
+            el.setAttribute('data-tsl-block-version', shown);
+            if (el.querySelector('.tsl-version-mark')) {
+                return;
+            }
+            var mark = document.createElement('button');
+            mark.type = 'button';
+            mark.className = 'tsl-version-mark';
+            mark.setAttribute('title', 'Preview another version');
+            mark.setAttribute('aria-label', 'Preview another version of this block');
+            mark.textContent = '◇';
+            mark.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                tslToggleBlockVersionPreview(mount, el);
+            });
+            el.appendChild(mark);
+        });
+    }
+
+    function tslBuildVersionControl(mount, state, view) {
+        var control = document.createElement('span');
+        control.className = 'tsl-version-badge-control tsl-version-inline';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tsl-version-badge-btn';
+        btn.setAttribute('aria-haspopup', 'listbox');
+        btn.textContent = view;
+        var menu = document.createElement('div');
+        menu.className = 'tsl-version-badge-menu';
+        menu.hidden = true;
+        state.labels.forEach(function (label) {
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.textContent = label;
+            item.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                tslSetMountDocumentVersion(mount, label);
+            });
+            menu.appendChild(item);
+        });
+        btn.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            menu.hidden = !menu.hidden;
+        });
+        control.appendChild(btn);
+        control.appendChild(menu);
+        return control;
+    }
+
+    function tslReplaceVersionTokens(mount, root, state, view) {
+        if (!root) {
+            return 0;
+        }
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var texts = [];
+        var node;
+        while ((node = walker.nextNode())) {
+            if (node.nodeValue && /\[[Vv]ersion\]/.test(node.nodeValue)) {
+                texts.push(node);
+            }
+        }
+        var count = 0;
+        texts.forEach(function (textNode) {
+            var raw = String(textNode.nodeValue || '');
+            var re = /\[[Vv]ersion\]/g;
+            var frag = document.createDocumentFragment();
+            var last = 0;
+            var match;
+            while ((match = re.exec(raw)) !== null) {
+                if (match.index > last) {
+                    frag.appendChild(document.createTextNode(raw.slice(last, match.index)));
+                }
+                frag.appendChild(tslBuildVersionControl(mount, state, view));
+                last = match.index + match[0].length;
+                count += 1;
+            }
+            if (last < raw.length) {
+                frag.appendChild(document.createTextNode(raw.slice(last)));
+            }
+            if (textNode.parentNode) {
+                textNode.parentNode.replaceChild(frag, textNode);
+            }
+        });
+        return count;
+    }
+
     function tslEnhanceVersionChrome(mount, root, header) {
         if (!mount || !root) {
             return;
         }
         var state = tslDocumentVersionState(header);
         var view = mount._tslViewVersion || state.current;
+        var versioned = tslDocumentIsVersioned(header, mount._tslParsed && mount._tslParsed.blocks);
+        tslDecorateVersionedBlocks(mount, root);
+        var inlineCount = 0;
+        if (versioned && state.labels.length > 1) {
+            inlineCount = tslReplaceVersionTokens(mount, root, state, view);
+            if (!inlineCount) {
+                inlineCount = root.querySelectorAll('.tsl-version-inline').length;
+            }
+        }
         var anchor = tslVersionBadgeAnchor(mount, root);
         var badge = mount.querySelector('[data-tsl-version-badge]');
-        if (tslDocumentIsVersioned(header, mount._tslParsed && mount._tslParsed.blocks) && state.labels.length > 1) {
+        if (versioned && state.labels.length > 1 && inlineCount === 0) {
             if (!badge) {
                 badge = document.createElement('div');
                 badge.className = 'tsl-version-badge';
@@ -4443,31 +4884,7 @@
                 anchor.insertBefore(badge, anchor.firstChild);
             }
             badge.textContent = '';
-            var control = document.createElement('div');
-            control.className = 'tsl-version-badge-control';
-            var btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'tsl-version-badge-btn';
-            btn.setAttribute('aria-haspopup', 'listbox');
-            btn.textContent = view;
-            var menu = document.createElement('div');
-            menu.className = 'tsl-version-badge-menu';
-            menu.hidden = true;
-            state.labels.forEach(function (label) {
-                var item = document.createElement('button');
-                item.type = 'button';
-                item.textContent = label;
-                item.addEventListener('click', function () {
-                    tslSetMountDocumentVersion(mount, label);
-                });
-                menu.appendChild(item);
-            });
-            btn.addEventListener('click', function () {
-                menu.hidden = !menu.hidden;
-            });
-            control.appendChild(btn);
-            control.appendChild(menu);
-            badge.appendChild(control);
+            badge.appendChild(tslBuildVersionControl(mount, state, view));
         } else if (badge) {
             badge.remove();
         }
@@ -4754,7 +5171,8 @@
                 pageNo: pg && pg.pageNo != null ? pg.pageNo : 1,
                 side: s,
                 pageCount: 1,
-                version: mount && mount._tslViewVersion ? mount._tslViewVersion : tslPublishedVersionLabel(header)
+                version: mount && mount._tslViewVersion ? mount._tslViewVersion : tslPublishedVersionLabel(header),
+                keepVersionToken: versioned && tslDocumentVersionState(header).labels.length > 1
             };
             var hdr = (pg && pg.header) || pickSide(headerState, s);
             var ftr = (pg && pg.footer) || pickSide(footerState, s);
@@ -5648,7 +6066,8 @@
                     side: pg.side,
                     values: values,
                     runningHeader: pageFieldRunningHeader(pg),
-                    version: mount && mount._tslViewVersion ? mount._tslViewVersion : tslPublishedVersionLabel(header)
+                    version: mount && mount._tslViewVersion ? mount._tslViewVersion : tslPublishedVersionLabel(header),
+                    keepVersionToken: versioned && tslDocumentVersionState(header).labels.length > 1
                 };
                 if (pg.header && !pg.fullBleed) {
                     section.appendChild(renderRegion(pg.header, 'header', page.headerRule, ctx, readMode));
@@ -6966,12 +7385,64 @@
             } else if (typeof root._tslPagerClearStage === 'function') {
                 root._tslPagerClearStage();
             }
+            var viewport = root.querySelector('.tsl-pager-viewport');
+            if (viewport) {
+                viewport.scrollTop = 0;
+                viewport.scrollLeft = 0;
+            }
         });
+        if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+            window.scrollTo(0, 0);
+        }
         return size;
     }
 
-    /** Set @page from the open document trim, then open the print dialog. */
+    function tslPrintLayoutPending() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) {
+            return false;
+        }
+        var pending = false;
+        document.querySelectorAll('.tsl-root').forEach(function (root) {
+            if (root.getAttribute('data-tsl-paginating') === '1') {
+                pending = true;
+            }
+        });
+        document.querySelectorAll('[data-tsl-mount]').forEach(function (mount) {
+            if (mount.getAttribute('aria-busy') === 'true') {
+                pending = true;
+            }
+        });
+        return pending;
+    }
+
+    function whenTslPrintReady(done) {
+        var started = Date.now();
+        function tick() {
+            if (!tslPrintLayoutPending() || Date.now() - started > 30000) {
+                prepareTslPrint();
+                done();
+                return;
+            }
+            setTimeout(tick, 40);
+        }
+        tick();
+    }
+
+    /** Lay out the whole document, then open the print dialog. */
     function printDocument() {
+        document.documentElement.setAttribute('data-tsl-printing', '1');
+        if (anyMountNeedsPrintRemount() || tslPrintLayoutPending()) {
+            rerenderAllTslMounts();
+            return new Promise(function (resolve) {
+                whenTslPrintReady(function () {
+                    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+                        window.print();
+                    }
+                    resolve(true);
+                });
+            });
+        }
+        /* Keep window.print() in the click turn so the browser allows the dialog. */
         prepareTslPrint();
         if (typeof window !== 'undefined' && typeof window.print === 'function') {
             window.print();
@@ -9063,6 +9534,13 @@
         if (!ovl || !ovl.toolbar) {
             return;
         }
+        if (ovl.el) {
+            if (mode) {
+                ovl.el.setAttribute('data-tsl-expand-mode', mode);
+            } else {
+                ovl.el.removeAttribute('data-tsl-expand-mode');
+            }
+        }
         var zoomBtns = ovl.toolbar.querySelectorAll('[data-tsl-expand-zoom]');
         Array.prototype.forEach.call(zoomBtns, function (btn) {
             btn.hidden = mode !== 'image' && mode !== 'table';
@@ -9966,7 +10444,11 @@
         html += '<div class="tsl-lab-read-row tsl-doc-style-pair">';
         html += docStyleToggle('Hyphenation', 'data-tsl-doc-hyphen');
         html += docStyleToggle('Print margins', 'data-tsl-doc-print-margins');
-        html += '</div></div>';
+        html += '</div>';
+        html += '<p class="tsl-lab-read-heading tsl-lab-read-heading--sub">Print</p>';
+        html += '<p class="tsl-doc-print-note">Check the page size above against the printer before printing.</p>';
+        html += '<button type="button" class="tsl-doc-print-btn" data-tsl-print-now>Print</button>';
+        html += '</div>';
         return html;
     }
 
@@ -10358,6 +10840,12 @@
             var existing = host.querySelector('[data-tsl-doc-style]');
             if (existing && existing.getAttribute('data-tsl-doc-style-order') === 'lab-ui'
                 && existing.querySelector('[data-tsl-doc-font-size]')) {
+                if (!existing.querySelector('[data-tsl-print-now]')) {
+                    existing.insertAdjacentHTML('beforeend',
+                        '<p class="tsl-lab-read-heading tsl-lab-read-heading--sub">Print</p>'
+                        + '<p class="tsl-doc-print-note">Check the page size above against the printer before printing.</p>'
+                        + '<button type="button" class="tsl-doc-print-btn" data-tsl-print-now>Print</button>');
+                }
                 return;
             }
             if (existing && existing.parentNode) {
@@ -10376,6 +10864,15 @@
             return;
         }
         document.documentElement._tslDocStyleBound = true;
+        /* Capture: the lab panel stops click bubbling so the menu can stay open. */
+        document.addEventListener('click', function (e) {
+            var printNow = e.target && e.target.closest && e.target.closest('[data-tsl-print-now]');
+            if (!printNow) {
+                return;
+            }
+            e.preventDefault();
+            printDocument();
+        }, true);
         /* Capture: the lab panel stops click bubbling so the menu can stay open. */
         document.addEventListener('click', function (e) {
             var regionBtn = e.target && e.target.closest && e.target.closest('[data-tsl-doc-region]');
@@ -11192,6 +11689,9 @@
                     backCover = b;
                 }
             }
+        }
+        if (opts.viewVersion && tslDocumentIsVersioned(opts.header, blocks)) {
+            blocks = tslBlocksForDocumentVersion(blocks, opts.header, opts.viewVersion);
         }
         var entries = collectTocEntries(blocks, tocBlock);
         if (frontCover) {
@@ -12378,7 +12878,8 @@
             side: 'any',
             values: mergeFieldValues(header),
             runningHeader: '',
-            version: (header && header._tslViewVersion) || tslPublishedVersionLabel(header)
+            version: (header && header._tslViewVersion) || tslPublishedVersionLabel(header),
+            keepVersionToken: !!(header && header._tslKeepVersionToken)
         };
     }
 
@@ -13920,13 +14421,18 @@
         if (!mount || !parsed) {
             return null;
         }
+        mount._tslParsed = parsed;
         var viewVersion = tslDocumentIsVersioned(parsed.header, parsed.blocks)
             ? (mount._tslViewVersion || tslLatestDocumentVersion(parsed.header))
             : tslPublishedVersionLabel(parsed.header);
         mount._tslViewVersion = viewVersion;
         var leanHeader = parsed.header;
         if (leanHeader && typeof leanHeader === 'object') {
-            leanHeader = Object.assign({}, leanHeader, { _tslViewVersion: viewVersion });
+            leanHeader = Object.assign({}, leanHeader, {
+                _tslViewVersion: viewVersion,
+                _tslKeepVersionToken: tslDocumentIsVersioned(parsed.header, parsed.blocks)
+                    && tslDocumentVersionState(parsed.header).labels.length > 1
+            });
         }
         var lean = toLeanHtml({
             header: leanHeader,
@@ -14343,6 +14849,8 @@
         getDocStyle: getDocStyle,
         resetReadingPrefs: resetReadingPrefs,
         collectDocumentOutline: collectDocumentOutline,
+        collectVersionChanges: tslCollectVersionChanges,
+        jumpToDocumentBlock: tslJumpToDocumentBlock,
         collectTocEntries: collectTocEntries,
         headingAnchorId: headingAnchorId,
         findInDocumentAnchorTarget: findInDocumentAnchorTarget,
