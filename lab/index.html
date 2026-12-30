@@ -7,8 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="../images/talesmith.svg">
     <link rel="alternate icon" type="image/png" href="../images/talesmith.png" sizes="240x240">
     <link rel="apple-touch-icon" href="../images/talesmith.png">
-    <link rel="stylesheet" href="../player/tsl.css?v=20261222l">
-    <link rel="stylesheet" href="../player/lab.css?v=20261222l">
+    <link rel="stylesheet" href="../player/tsl.css?v=20261230ac">
+    <link rel="stylesheet" href="../player/lab.css?v=20261229s">
     <script>
     /* Stamp the saved reader theme on <html> before first paint so lab chrome and page
        agree on load/refresh (lab.js keeps it in sync on tsl:readingprefs). */
@@ -201,6 +201,15 @@
                             <span class="tsl-lab-read-label">Book style</span>
                             <button type="button" class="tsl-lab-toggle" data-tsl-pref-toggle="bookStyle" aria-pressed="false">Off</button>
                         </div>
+                        <div class="tsl-lab-read-row" data-tsl-pref-row="paper">
+                            <span class="tsl-lab-read-label">Paper</span>
+                            <div class="tsl-lab-seg" role="radiogroup" aria-label="Paper">
+                                <button type="button" role="radio" data-tsl-pref="paper" data-value="off">Off</button>
+                                <button type="button" role="radio" data-tsl-pref="paper" data-value="cotton">Cotton</button>
+                                <button type="button" role="radio" data-tsl-pref="paper" data-value="fine">Fine</button>
+                                <button type="button" role="radio" data-tsl-pref="paper" data-value="laid">Laid</button>
+                            </div>
+                        </div>
                         <div class="tsl-lab-read-row">
                             <span class="tsl-lab-read-label">Animation</span>
                             <div class="tsl-lab-seg" role="radiogroup" aria-label="Page animation">
@@ -234,14 +243,26 @@
             },
             setItem: function (key, value) {
                 try { g.localStorage.setItem(key, value); } catch (e) { /* private mode */ }
+            },
+            removeItem: function (key) {
+                try { g.localStorage.removeItem(key); } catch (e) { /* private mode */ }
+            },
+            keys: function () {
+                var out = [];
+                try {
+                    for (var i = 0; i < g.localStorage.length; i += 1) {
+                        out.push(g.localStorage.key(i));
+                    }
+                } catch (e) { /* private mode */ }
+                return out;
             }
         };
     })(window);
     </script>
-    <script src="../player/tsl.js?v=20261222l"></script>
+    <script src="../player/tsl.js?v=20261230ac"></script>
     <script src="lab-rules.js"></script>
     <script src="lab-documents.js"></script>
-    <script src="lab.js?v=20261222l"></script>
+    <script src="lab.js?v=20261229n"></script>
     <div class="tsl-lab-float">
         <a class="tsl-lab-float-link" href="https://github.com/JonathanCrossland/tsl-reader" rel="noopener noreferrer" target="_blank">
             <svg class="tsl-lab-float-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

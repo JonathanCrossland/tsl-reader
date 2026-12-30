@@ -1,12 +1,12 @@
 {
   "format": "talesmith-lang",
-  "version": 0.1,
+  "version": 1,
   "header": {
     "page": {
-      "formatId": "uk-reference",
+      "formatId": "uk-novel",
       "kind": "print",
-      "trimMM": { "width": 210, "height": 297 },
-      "marginsMM": { "top": 12, "bottom": 12, "outside": 15, "gutter": 15 },
+      "trimMM": { "width": 148, "height": 210 },
+      "marginsMM": { "top": 19.05, "bottom": 19.05, "outside": 12.7, "gutter": 22.86 },
       "headerTopMM": 8,
       "footerBottomMM": 8,
       "headerRule": false,
@@ -15,6 +15,7 @@
       "usePrintGutters": true
     },
     "typography": {
+      "presetId": "novel",
       "fontId": "garamond",
       "fontFamily": "Garamond, \"EB Garamond\", Georgia, serif",
       "sizePt": 11,
@@ -24,82 +25,278 @@
       "paragraphSpacingPt": 0,
       "hyphenation": true
     },
-    "numbering": { "startPage": 1, "pageOffsetStart": 0, "firstPhysicalPageSide": "left" },
+    "numbering": { "startPage": 1, "pageOffsetStart": 0, "firstPhysicalPageSide": "right" },
     "theme": "serif",
     "readMode": true,
     "metadata": {
-      "title": "Print layout sample",
-      "fields": [{ "name": "Author", "value": "TSL Reader" }]
+      "title": "Print Page Layout",
+      "fields": [
+        { "name": "Title", "value": "Print Page Layout" },
+        { "name": "Author", "value": "Talesmith Reader" },
+        { "name": "Publisher", "value": "Talesmith Press" }
+      ]
     },
     "mergeFields": {
-      "version": 0.1,
+      "version": 1,
       "fields": [],
-      "values": { "title": "Print layout sample", "author": "TSL Reader" }
+      "values": {
+        "title": "Print Page Layout",
+        "author": "Talesmith Reader",
+        "publisher": "Talesmith Press"
+      }
     }
   },
   "document": {
     "blocks": [
       {
-        "id": "ph1",
+        "id": "cover-front",
+        "type": "front-cover",
+        "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 850'%3E%3Crect width='600' height='850' fill='%231b2a3a'/%3E%3Crect x='36' y='36' width='528' height='778' fill='none' stroke='%23d4c4a8' stroke-width='2'/%3E%3Ctext x='300' y='340' text-anchor='middle' fill='%23f4efe6' font-family='Georgia,serif' font-size='40'%3EPrint Page Layout%3C/text%3E%3Ctext x='300' y='400' text-anchor='middle' fill='%23d4c4a8' font-family='Georgia,serif' font-size='22'%3ETalesmith Reader%3C/text%3E%3C/svg%3E",
+        "expanded": true
+      },
+      {
+        "id": "open-spread",
+        "type": "newpage",
+        "breakTo": "spread"
+      },
+      {
+        "id": "half-title",
+        "type": "full-page",
+        "layout": "title",
+        "hAlign": "center",
+        "vAlign": "center",
+        "text": "Print Page Layout"
+      },
+      {
+        "id": "title-spread",
+        "type": "newpage",
+        "breakTo": "spread"
+      },
+      {
+        "id": "title-page",
+        "type": "full-page",
+        "layout": "title-page",
+        "top": "Print layout sample",
+        "title": "[Title]",
+        "author": "[Author]",
+        "bottom": "[Publisher]",
+        "logo": "../images/talesmith.png",
+        "logoWidth": 22
+      },
+      {
+        "id": "copyright-page",
+        "type": "full-page",
+        "layout": "copyright",
+        "hAlign": "left",
+        "vAlign": "bottom",
+        "edition": "Specification sample",
+        "text": "Published by [Publisher]. This document demonstrates print blocks and page layout in Talesmith Language.",
+        "copyright": "Copyright © 2026 [Author]. All rights reserved.",
+        "disclaimer": "The pages that follow describe block types and layout behaviour."
+      },
+      {
+        "id": "dedication-page",
+        "type": "full-page",
+        "layout": "dedication",
+        "hAlign": "center",
+        "vAlign": "center",
+        "text": "For documents that need a printed page"
+      },
+      {
+        "id": "epigraph-page",
+        "type": "full-page",
+        "layout": "epigraph",
+        "quote": "A layout block decides where the next page begins and what that page may show.",
+        "attribution": "TSL print layout"
+      },
+      {
+        "id": "toc1",
+        "type": "toc",
+        "maxLevel": 2,
+        "leader": ".",
+        "expanded": true
+      },
+      {
+        "id": "ch1-spread",
+        "type": "newpage",
+        "breakTo": "spread"
+      },
+      {
+        "id": "hdr-left",
         "type": "pageheader",
-        "side": "any",
-        "textLeft": "[Title]",
+        "side": "left",
+        "textLeft": "[PageNo]",
+        "textCenter": "",
+        "textRight": "[Title]"
+      },
+      {
+        "id": "hdr-right",
+        "type": "pageheader",
+        "side": "right",
+        "textLeft": "[RunningHeader]",
         "textCenter": "",
         "textRight": "[PageNo]"
       },
       {
-        "id": "pf1",
+        "id": "ftr-left",
         "type": "pagefooter",
-        "side": "any",
-        "textLeft": "",
-        "textCenter": "[PageNo]",
+        "side": "left",
+        "textLeft": "[Author]",
+        "textCenter": "",
         "textRight": ""
       },
       {
-        "id": "t1",
-        "type": "title",
-        "align": "center",
-        "text": "Print layout sample"
+        "id": "ftr-right",
+        "type": "pagefooter",
+        "side": "right",
+        "textLeft": "",
+        "textCenter": "",
+        "textRight": "[Publisher]"
       },
       {
-        "id": "p1",
-        "type": "paragraph",
-        "align": "justify",
-        "text": "US novel trim (5.5×8.5 in) with gutter-aware margins. Running heads and footers use merge tokens such as <code>[Title]</code> and <code>[PageNo]</code>."
-      },
-      {
-        "id": "p2",
-        "type": "paragraph",
-        "align": "justify",
-        "text": "The player breaks pages where the author inserts <code>newpage</code> blocks; it does not reflow overflow automatically."
-      },
-      {
-        "id": "np1",
-        "type": "newpage"
-      },
-      {
-        "id": "h1",
+        "id": "ch1",
         "type": "h1",
-        "text": "Full-page spread"
+        "text": "Heading sink and headpiece",
+        "sink": "top-third",
+        "headpiece": "../images/talesmith.png",
+        "headpieceWidth": 28,
+        "subheading": "h1 places the chapter title on the page"
       },
       {
-        "id": "p3",
+        "id": "ch1-p1",
         "type": "paragraph",
-        "align": "justify",
-        "text": "The next block is a <code>full-page</code> sheet—useful for plates, part openers, or hero art."
+        "text": "An h1 block is the chapter heading. Optional placement may be top-third, half, or bottom-third. The heading text sits at that point in the page body. Omit the setting, or set it to none, to keep the heading at the top of the flow."
       },
       {
-        "id": "fp1",
+        "id": "ch1-p2",
+        "type": "paragraph",
+        "text": "This chapter uses top-third. The heading text is placed one third of the way down the page body. An optional image sits in the space above the heading, between the heading and the top of the page. The heading stays on the chosen line. If the image is taller than that space, it scales down to fit. Optional headpieceWidth is a percent of the column."
+      },
+      {
+        "id": "ch1-h2",
+        "type": "h2",
+        "text": "Subheading and body text",
+        "subheading": "A deck under the heading, then paragraph blocks"
+      },
+      {
+        "id": "ch1-p3",
+        "type": "paragraph",
+        "text": "An optional deck sits under an h1, h2, or h3. Omit it, or leave it blank, to show nothing. Body text uses paragraph blocks. In a print novel preset the player justifies the paragraph, applies the first-line indent, and hyphenates when the page is narrow."
+      },
+      {
+        "id": "ch1-img",
+        "type": "image",
+        "src": "../images/talesmith.png",
+        "caption": "An image block with a caption. image-index lists this figure and its page.",
+        "width": 42,
+        "align": "center"
+      },
+      {
+        "id": "ch1-p4",
+        "type": "paragraph",
+        "text": "A preceding newpage with breakTo spread starts this chapter on the recto of the next spread. Leftover pages of the current spread, and the verso of that next spread, stay blank. The same break block can also go to the next page, the next verso, or the next recto."
+      },
+      {
+        "id": "vignette-verso",
+        "type": "newpage",
+        "breakTo": "verso"
+      },
+      {
+        "id": "vignette1",
         "type": "full-page",
+        "layout": "vignette",
+        "src": "../images/talesmith.png",
+        "width": 36,
         "hAlign": "center",
-        "vAlign": "center",
-        "text": "Full-page block"
+        "vAlign": "center"
       },
       {
-        "id": "p4",
+        "id": "ch2-recto",
+        "type": "newpage",
+        "breakTo": "recto"
+      },
+      {
+        "id": "ch2",
+        "type": "h1",
+        "text": "Full-page layouts",
+        "sink": "half",
+        "subheading": "One block occupies the sheet"
+      },
+      {
+        "id": "ch2-p1",
         "type": "paragraph",
-        "align": "justify",
-        "text": "Content after a full-page block continues on a new sheet."
+        "text": "This block consumes one page body. layout selects basic, title, title-page, copyright, dedication, epigraph, or a centred image. The opening pages of this sample already showed title, title-page, copyright, dedication, and epigraph. This chapter uses half, so the heading text sits halfway down the page body."
+      },
+      {
+        "id": "ch2-p2",
+        "type": "paragraph",
+        "text": "layout title uses text with hAlign and vAlign. layout title-page uses the slots top, title, author, bottom, and optional logo. layout copyright uses edition, text, copyright, and disclaimer, with hAlign and vAlign. Omit those, and copyright sits bottom left. layout dedication centres a short text. layout epigraph sets a quote and an attribution."
+      },
+      {
+        "id": "ch2-p3",
+        "type": "paragraph",
+        "text": "The verso before this chapter is layout vignette: a resizable image from src, with optional width, placed by hAlign and vAlign. The block is image only. After it, a page break with breakTo recto starts this chapter on the facing right-hand page."
+      },
+      {
+        "id": "ch3-spread",
+        "type": "newpage",
+        "breakTo": "spread"
+      },
+      {
+        "id": "ch3",
+        "type": "h1",
+        "text": "Headers, footers, and indexes",
+        "sink": "bottom-third",
+        "subheading": "Running chrome starts where the block appears"
+      },
+      {
+        "id": "ch3-p1",
+        "type": "paragraph",
+        "text": "A pageheader or pagefooter starts on the page where the block is encountered and continues until a later applicable block replaces it. Pages before that point have no running header or footer. This sample places those blocks after the contents, so front matter stays clear of running chrome."
+      },
+      {
+        "id": "ch3-p2",
+        "type": "paragraph",
+        "text": "side may be any, left, or right. any applies to both recto and verso. left and right apply to that side only. The most recent applicable block wins per side. This sample uses left headers with [PageNo] and [Title], right headers with [RunningHeader] and [PageNo], a left footer with [Author], and a right footer with [Publisher]."
+      },
+      {
+        "id": "ch3-p3",
+        "type": "paragraph",
+        "text": "toc builds an outline from h1, h2, and h3 headings, with leaders and page numbers. The figure list records image captions. The term list records chosen words and the pages where those words appear. Contents, figures, and the term list always start on the next page. An empty term list is not rendered. front-cover and back-cover are full-bleed pages: the front cover is first, and the back cover is last."
+      },
+      {
+        "id": "img-index",
+        "type": "image-index",
+        "title": "List of figures",
+        "leader": ".",
+        "expanded": true
+      },
+      {
+        "id": "book-index",
+        "type": "index",
+        "title": "Index",
+        "leader": ".",
+        "headings": "alpha",
+        "expanded": true,
+        "entries": [
+          { "term": "back-cover" },
+          { "term": "front-cover" },
+          { "term": "full-page" },
+          { "term": "headpiece" },
+          { "term": "image-index" },
+          { "term": "newpage" },
+          { "term": "pagefooter" },
+          { "term": "pageheader" },
+          { "term": "sink" },
+          { "term": "subheading" },
+          { "term": "vignette" }
+        ]
+      },
+      {
+        "id": "cover-back",
+        "type": "back-cover",
+        "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 850'%3E%3Crect width='600' height='850' fill='%231b2a3a'/%3E%3Crect x='36' y='36' width='528' height='778' fill='none' stroke='%23d4c4a8' stroke-width='2'/%3E%3Ctext x='300' y='400' text-anchor='middle' fill='%23f4efe6' font-family='Georgia,serif' font-size='28'%3ETalesmith Press%3C/text%3E%3Ctext x='300' y='450' text-anchor='middle' fill='%23d4c4a8' font-family='Georgia,serif' font-size='18'%3EPrint layout sample%3C/text%3E%3C/svg%3E",
+        "expanded": true
       }
     ]
   }

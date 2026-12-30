@@ -29,6 +29,7 @@
     --tsl-rule: #ccc;
     --tsl-link: #1d4ed8;
     --tsl-row-gap: 0.35rem;
+    --tsl-col-gap: 8mm;
     box-sizing: border-box;
     min-height: 100vh;
     margin: 0;
@@ -139,8 +140,12 @@
 .tsl-root[data-tsl-reader-font="sans"] { --tsl-font-base: var(--tsl-font-ui); }
 .tsl-root[data-tsl-reader-font="mono"] { --tsl-font-base: var(--tsl-font-mono); }
 .tsl-root[data-tsl-reader-font] { --tsl-font: var(--tsl-font-base); }
+.tsl-root[data-tsl-doc-typography="1"] { --tsl-font: var(--tsl-doc-font); }
 .tsl-root[data-tsl-reader-dyslexia="1"] {
     --tsl-font: "OpenDyslexic", var(--tsl-font-base, var(--tsl-doc-font));
+}
+.tsl-root[data-tsl-doc-typography="1"][data-tsl-reader-dyslexia="1"] {
+    --tsl-font: "OpenDyslexic", var(--tsl-doc-font);
 }
 
 .tsl-root[data-tsl-reader-dyslexia="1"] .tsl-body,
@@ -1429,6 +1434,68 @@
     background: var(--tsl-paper);
 }
 
+/* Paper sheets: tile width is stamped from trim so grain stays life-size. */
+@media screen {
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) {
+        --tsl-paper-tile: 53.333%;
+        --tsl-paper-wash: color-mix(in srgb, var(--tsl-paper) 58%, transparent);
+        --tsl-paper-texture: url("handmade-cotton-paper-2k.jpg");
+    }
+
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper="fine"][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) {
+        --tsl-paper-wash: color-mix(in srgb, var(--tsl-paper) 22%, transparent);
+        --tsl-paper-texture: url("texturelabs-paper-241s.jpg");
+    }
+
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper="laid"][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) {
+        --tsl-paper-wash: color-mix(in srgb, var(--tsl-paper) 42%, transparent);
+        --tsl-paper-texture: url("texturelabs-paper-156s.jpg");
+    }
+
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-page:not([data-tsl-full-bleed="1"]):not([data-tsl-cover]),
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-book-slot,
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-book-face {
+        background-color: var(--tsl-paper);
+        background-image:
+            linear-gradient(var(--tsl-paper-wash), var(--tsl-paper-wash)),
+            var(--tsl-paper-texture);
+        background-size: auto, var(--tsl-paper-tile);
+        background-repeat: no-repeat, repeat;
+        background-blend-mode: normal, multiply;
+    }
+
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-book-style][data-tsl-layout="pages"]:not([data-tsl-compact-pager="1"]):not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-page[data-tsl-side="left"]:not([data-tsl-full-bleed="1"]):not([data-tsl-cover]) {
+        background-image:
+            linear-gradient(to left, rgba(0, 0, 0, 0.13), rgba(0, 0, 0, 0.04) 4%, rgba(0, 0, 0, 0) 9%),
+            linear-gradient(var(--tsl-paper-wash), var(--tsl-paper-wash)),
+            var(--tsl-paper-texture);
+        background-size: auto, auto, var(--tsl-paper-tile);
+        background-repeat: no-repeat, no-repeat, repeat;
+        background-blend-mode: normal, normal, multiply;
+    }
+
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-book-style][data-tsl-layout="pages"]:not([data-tsl-compact-pager="1"]):not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-page[data-tsl-side="right"]:not([data-tsl-full-bleed="1"]):not([data-tsl-cover]) {
+        background-image:
+            linear-gradient(to right, rgba(0, 0, 0, 0.13), rgba(0, 0, 0, 0.04) 4%, rgba(0, 0, 0, 0) 9%),
+            linear-gradient(var(--tsl-paper-wash), var(--tsl-paper-wash)),
+            var(--tsl-paper-texture);
+        background-size: auto, auto, var(--tsl-paper-tile);
+        background-repeat: no-repeat, no-repeat, repeat;
+        background-blend-mode: normal, normal, multiply;
+    }
+
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-reader-theme="dark"][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-page:not([data-tsl-full-bleed="1"]):not([data-tsl-cover]),
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-reader-theme="dark"][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-book-slot,
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-reader-theme="dark"][data-tsl-layout="pages"]:not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-book-face {
+        background-blend-mode: normal, overlay;
+    }
+
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-book-style][data-tsl-reader-theme="dark"][data-tsl-layout="pages"]:not([data-tsl-compact-pager="1"]):not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-page[data-tsl-side="left"]:not([data-tsl-full-bleed="1"]):not([data-tsl-cover]),
+    html:not([data-tsl-printing]) .tsl-root[data-tsl-paper][data-tsl-book-style][data-tsl-reader-theme="dark"][data-tsl-layout="pages"]:not([data-tsl-compact-pager="1"]):not([data-tsl-print-all]):not([data-tsl-reader-contrast="high"]) .tsl-page[data-tsl-side="right"]:not([data-tsl-full-bleed="1"]):not([data-tsl-cover]) {
+        background-blend-mode: normal, normal, overlay;
+    }
+}
+
 .tsl-page[data-tsl-full-bleed="1"] {
     padding: 0;
 }
@@ -1684,6 +1751,20 @@
     overflow: hidden;
 }
 
+/* Keep the body in the 1fr row even when a full-page sheet has no running header or footer. */
+.tsl-root[data-tsl-layout="pages"] .tsl-page:not([data-tsl-full-bleed="1"]) .tsl-region--header {
+    grid-row: 1;
+}
+
+.tsl-root[data-tsl-layout="pages"] .tsl-page:not([data-tsl-full-bleed="1"]) .tsl-body {
+    grid-row: 2;
+}
+
+.tsl-root[data-tsl-layout="pages"] .tsl-page:not([data-tsl-full-bleed="1"]) .tsl-region--footer {
+    grid-row: 3;
+    align-self: end;
+}
+
 .tsl-page.tsl-measure-page {
     position: absolute;
     left: -10000px;
@@ -1761,6 +1842,36 @@
     max-width: calc(50% - 0.75rem);
 }
 
+.tsl-colflow {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--tsl-col-gap, 1.5rem);
+    margin: 0 0 var(--tsl-para-space);
+    position: relative;
+}
+
+.tsl-colflow::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: color-mix(in srgb, currentColor 18%, transparent);
+    pointer-events: none;
+}
+
+.tsl-colflow-col {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.tsl-colflow-col .tsl-row--one .tsl-col,
+.tsl-colflow-col .tsl-row--full .tsl-col {
+    flex: 1 1 100%;
+    max-width: none;
+}
+
 .document-tsl .studio-lean-row,
 .studio-lean-tsl .studio-lean-row {
     display: flex;
@@ -1802,6 +1913,40 @@
     color: var(--tsl-muted);
 }
 
+/* Title subtitle slot and heading subheading slot. Hidden by the renderer when blank. */
+.tsl-subslot {
+    display: block;
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: 0;
+    color: var(--tsl-muted);
+}
+
+.tsl-block--title .tsl-subslot,
+.document-tsl h1.studio-lean-title .tsl-subslot,
+.document-tsl .studio-lean-title .tsl-subslot {
+    font-size: 0.6em;
+    font-style: italic;
+    margin: 0.4em 0 0;
+}
+
+.tsl-block--h1 .tsl-subslot,
+.tsl-block--h2 .tsl-subslot,
+.tsl-block--h3 .tsl-subslot,
+.document-tsl h1 .tsl-subslot,
+.document-tsl h2 .tsl-subslot,
+.document-tsl h3 .tsl-subslot {
+    font-size: 0.78em;
+    font-style: normal;
+    font-weight: 500;
+    margin: 0.28em 0 0;
+}
+
+.document-tsl h3 .tsl-subslot,
+.tsl-block--h3 .tsl-subslot {
+    font-style: normal;
+}
+
 .tsl-block--h1 {
     font-size: 1.55em;
     font-weight: 700;
@@ -1828,9 +1973,83 @@
     margin-top: 0;
 }
 
+/* h1 sink: the heading text sits on this fraction of the page body (spec §6.3).
+   A headpiece occupies the space above that line and does not push the heading down. */
+.tsl-block--h1.sink-top-third,
+.document-tsl h1.sink-top-third {
+    --tsl-h1-sink: calc((var(--tsl-page-h) - var(--tsl-pad-t) - var(--tsl-pad-b)) * 0.333);
+    position: relative;
+    margin-top: 0;
+    padding-top: var(--tsl-h1-sink);
+}
+
+.tsl-block--h1.sink-half,
+.document-tsl h1.sink-half {
+    --tsl-h1-sink: calc((var(--tsl-page-h) - var(--tsl-pad-t) - var(--tsl-pad-b)) * 0.5);
+    position: relative;
+    margin-top: 0;
+    padding-top: var(--tsl-h1-sink);
+}
+
+.tsl-block--h1.sink-bottom-third,
+.document-tsl h1.sink-bottom-third {
+    --tsl-h1-sink: calc((var(--tsl-page-h) - var(--tsl-pad-t) - var(--tsl-pad-b)) * 0.667);
+    position: relative;
+    margin-top: 0;
+    padding-top: var(--tsl-h1-sink);
+}
+
+.tsl-h1-headpiece,
+.studio-lean-h1-headpiece {
+    display: block;
+    width: var(--tsl-headpiece-width, 32%);
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto 0.55em;
+}
+
+.tsl-block--h1.sink-top-third > .tsl-h1-headpiece,
+.tsl-block--h1.sink-half > .tsl-h1-headpiece,
+.tsl-block--h1.sink-bottom-third > .tsl-h1-headpiece,
+.document-tsl h1.sink-top-third > .tsl-h1-headpiece,
+.document-tsl h1.sink-half > .tsl-h1-headpiece,
+.document-tsl h1.sink-bottom-third > .tsl-h1-headpiece,
+.document-tsl h1.sink-top-third > .studio-lean-h1-headpiece,
+.document-tsl h1.sink-half > .studio-lean-h1-headpiece,
+.document-tsl h1.sink-bottom-third > .studio-lean-h1-headpiece {
+    position: absolute;
+    left: 50%;
+    top: calc(var(--tsl-h1-sink) - 0.45em);
+    bottom: auto;
+    transform: translate(-50%, -100%);
+    width: auto !important;
+    max-width: var(--tsl-headpiece-width, 32%);
+    max-height: calc(var(--tsl-h1-sink) - 0.45em);
+    height: auto;
+    margin: 0;
+    object-fit: contain;
+}
+
 .tsl-block--paragraph {
     margin-bottom: 0.85em;
     text-indent: var(--tsl-indent);
+}
+
+.tsl-colflow-col .tsl-block--paragraph {
+    white-space: pre-wrap;
+}
+
+.tsl-block--column,
+.tsl-colflow-col .tsl-block--column {
+    max-width: 100%;
+}
+
+.tsl-block--column img,
+.tsl-colflow img,
+.tsl-block--column .studio-lean-mathml,
+.tsl-colflow .studio-lean-mathml {
+    max-width: 100%;
+    height: auto;
 }
 
 /* Ruleset flag: paragraph noIndent (spec §6.2 — empty text suppresses indent).
@@ -2428,7 +2647,8 @@ pre[data-tsl-expand-code]:focus-visible,
  * properties to rule classes; these selectors impose the rule for each class.
  * Renderers never write presentation values themselves.
  *
- *   full-page  { hAlign, vAlign }  → .halign-{left|center|right} .valign-{top|center|bottom}
+ *   full-page  { hAlign, vAlign, layout }  → .halign-* .valign-* .layout-{title|title-page|copyright|dedication|epigraph}
+ *   h1         { sink }            → .sink-{top-third|half|bottom-third}
  *   any block  { align }           → .align-{left|center|right|justify}
  *   bullet     { bulletStyle }     → .bullet-{disc|circle|square|dash|number|lower-alpha|upper-alpha}
  *   image      { width }           → --tsl-image-width (10–100 %)
@@ -2463,6 +2683,154 @@ pre[data-tsl-expand-code]:focus-visible,
 .studio-lean-full-page-inner {
     max-width: 100%;
     white-space: pre-wrap;
+}
+
+.tsl-full-page-slot,
+.studio-lean-full-page-slot {
+    max-width: 100%;
+    white-space: pre-wrap;
+}
+
+.tsl-block--full-page.layout-title .tsl-full-page-inner,
+.document-tsl .studio-lean-full-page.layout-title .studio-lean-full-page-inner {
+    font-size: 1.85em;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+    width: 100%;
+}
+
+.tsl-block--full-page.layout-dedication .tsl-full-page-inner,
+.document-tsl .studio-lean-full-page.layout-dedication .studio-lean-full-page-inner {
+    font-style: italic;
+    text-align: center;
+    width: 100%;
+}
+
+.tsl-block--full-page.layout-title,
+.tsl-block--full-page.layout-dedication,
+.document-tsl .studio-lean-full-page.layout-title,
+.document-tsl .studio-lean-full-page.layout-dedication {
+    justify-content: center;
+    align-items: center;
+}
+
+.tsl-block--full-page.layout-title-page,
+.document-tsl .studio-lean-full-page.layout-title-page {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    align-items: stretch;
+    justify-items: stretch;
+}
+
+.tsl-block--full-page.layout-title-page .tsl-full-page-slot--top,
+.document-tsl .studio-lean-full-page.layout-title-page .tsl-full-page-slot--top {
+    text-align: center;
+    font-size: 0.92em;
+}
+
+.tsl-block--full-page.layout-title-page .tsl-full-page-slot--center,
+.document-tsl .studio-lean-full-page.layout-title-page .tsl-full-page-slot--center {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 0.55em;
+}
+
+.tsl-block--full-page.layout-title-page .tsl-full-page-slot--title,
+.document-tsl .studio-lean-full-page.layout-title-page .tsl-full-page-slot--title {
+    font-size: 1.9em;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.tsl-block--full-page.layout-title-page .tsl-full-page-slot--author,
+.document-tsl .studio-lean-full-page.layout-title-page .tsl-full-page-slot--author {
+    font-size: 1.05em;
+    letter-spacing: 0.04em;
+}
+
+.tsl-block--full-page.layout-title-page .tsl-full-page-slot--bottom,
+.document-tsl .studio-lean-full-page.layout-title-page .tsl-full-page-slot--bottom {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.6em;
+}
+
+.tsl-full-page-logo,
+.studio-lean-full-page-logo {
+    display: block;
+    width: 40%;
+    max-width: 100%;
+    height: auto;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.tsl-block--full-page.layout-copyright,
+.document-tsl .studio-lean-full-page.layout-copyright {
+    justify-content: flex-end;
+    align-items: stretch;
+    gap: 0.85em;
+}
+
+.tsl-block--full-page.layout-copyright .tsl-full-page-slot,
+.document-tsl .studio-lean-full-page.layout-copyright .tsl-full-page-slot {
+    font-size: 0.82em;
+    line-height: 1.45;
+    text-align: left;
+    width: 100%;
+}
+
+.tsl-block--full-page.layout-copyright.halign-left .tsl-full-page-slot,
+.document-tsl .studio-lean-full-page.layout-copyright.halign-left .tsl-full-page-slot {
+    text-align: left;
+}
+
+.tsl-block--full-page.layout-copyright.halign-center .tsl-full-page-slot,
+.document-tsl .studio-lean-full-page.layout-copyright.halign-center .tsl-full-page-slot {
+    text-align: center;
+}
+
+.tsl-block--full-page.layout-copyright.halign-right .tsl-full-page-slot,
+.document-tsl .studio-lean-full-page.layout-copyright.halign-right .tsl-full-page-slot {
+    text-align: right;
+}
+
+.tsl-block--full-page.layout-epigraph,
+.document-tsl .studio-lean-full-page.layout-epigraph {
+    justify-content: center;
+    align-items: center;
+}
+
+.tsl-block--full-page.layout-epigraph .tsl-full-page-slot--quote,
+.document-tsl .studio-lean-full-page.layout-epigraph .tsl-full-page-slot--quote {
+    margin: 0;
+    max-width: 28em;
+    font-style: italic;
+    text-align: center;
+    border: 0;
+    padding: 0;
+}
+
+.tsl-block--full-page.layout-epigraph .tsl-full-page-slot--attribution,
+.document-tsl .studio-lean-full-page.layout-epigraph .tsl-full-page-slot--attribution {
+    margin-top: 0.9em;
+    text-align: center;
+    font-size: 0.92em;
+}
+
+.tsl-full-page-vignette,
+.studio-lean-full-page-vignette {
+    display: block;
+    width: var(--tsl-vignette-width, 40%);
+    max-width: 100%;
+    height: auto;
+    margin: 0;
 }
 
 /* full-page vAlign → vertical position on the page (main axis). */
@@ -2562,6 +2930,28 @@ pre[data-tsl-expand-code]:focus-visible,
 .tsl-figure img,
 .studio-lean-tsl .studio-lean-figure img {
     width: var(--tsl-image-width, auto);
+}
+
+.tsl-figure:has(.tsl-image-frame),
+.studio-lean-tsl .studio-lean-figure:has(.studio-lean-image-frame) {
+    width: var(--tsl-image-width, 100%);
+}
+
+.tsl-image-frame,
+.studio-lean-image-frame {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    line-height: 0;
+}
+
+.tsl-image-frame img,
+.studio-lean-image-frame img {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    transform-origin: center center;
 }
 
 /* Colophon: centred ornamental mark. Width is percent of the column; align-*
@@ -2723,6 +3113,10 @@ pre[data-tsl-expand-code]:focus-visible,
     --tsl-font: var(--tsl-font-base);
 }
 
+.document-tsl[data-tsl-doc-typography="1"] {
+    --tsl-font: var(--tsl-doc-font, var(--tsl-font-base));
+}
+
 .document-tsl .post-lean-html-article-wrap {
     max-width: var(--tsl-page-w, 210mm);
     margin: 0 auto;
@@ -2793,6 +3187,10 @@ pre[data-tsl-expand-code]:focus-visible,
 .document-tsl .studio-lean-tsl[data-tsl-reader-font="serif"] { font-family: var(--tsl-font-read); }
 .document-tsl .studio-lean-tsl[data-tsl-reader-font="sans"] { font-family: var(--tsl-font-ui); }
 .document-tsl .studio-lean-tsl[data-tsl-reader-font="mono"] { font-family: var(--tsl-font-mono); }
+.document-tsl[data-tsl-doc-typography="1"] .studio-lean-tsl,
+.document-tsl .studio-lean-tsl[data-tsl-doc-typography="1"] {
+    font-family: var(--tsl-doc-font, var(--tsl-font));
+}
 
 .document-tsl[data-tsl-reader-dyslexia="1"] .studio-lean-tsl,
 .studio-lean-tsl[data-tsl-reader-dyslexia="1"] {
@@ -3594,7 +3992,7 @@ html[data-tsl-printing] .tsl-root[data-tsl-layout="pages"] .tsl-page[data-tsl-fu
 .tsl-root .tsl-block--poetry,
 .studio-lean-tsl .studio-lean-poetry {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.98em;
+    font-size: 0.92rem;
     line-height: 1.6;
     white-space: pre;
     margin: 1em 0;
@@ -3604,6 +4002,68 @@ html[data-tsl-printing] .tsl-root[data-tsl-layout="pages"] .tsl-page[data-tsl-fu
 .studio-lean-tsl .tsl-poetry-line {
     display: block;
     min-height: 1.6em;
+}
+
+.tsl-root .tsl-poetry-photo,
+.studio-lean-tsl .tsl-poetry-photo {
+    display: block;
+    position: relative;
+    overflow: hidden;
+    white-space: normal;
+}
+
+.tsl-root .tsl-poetry-photo img,
+.studio-lean-tsl .tsl-poetry-photo img {
+    display: block;
+    width: 100%;
+    height: auto;
+    transform-origin: center center;
+}
+
+.tsl-root .tsl-poetry-text,
+.studio-lean-tsl .tsl-poetry-text {
+    position: absolute;
+    left: var(--tsl-poetry-x, 8%);
+    top: var(--tsl-poetry-y, 8%);
+    width: var(--tsl-poetry-w, 84%);
+    height: var(--tsl-poetry-h, 40%);
+    overflow: hidden;
+    white-space: pre;
+    box-sizing: border-box;
+    padding: 0.5em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.92rem;
+    line-height: 1.6;
+}
+
+.tsl-root .tsl-poetry-text[data-poetry-align="center"],
+.studio-lean-tsl .tsl-poetry-text[data-poetry-align="center"] {
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+}
+
+.tsl-root .tsl-poetry-text[data-poetry-align="right"],
+.studio-lean-tsl .tsl-poetry-text[data-poetry-align="right"] {
+    left: auto;
+    right: var(--tsl-poetry-x, 8%);
+    direction: rtl;
+    text-align: right;
+}
+
+.tsl-root .tsl-poetry-text[data-poetry-align="left"] .tsl-poetry-line,
+.studio-lean-tsl .tsl-poetry-text[data-poetry-align="left"] .tsl-poetry-line {
+    text-align: left;
+}
+
+.tsl-root .tsl-poetry-text[data-poetry-align="center"] .tsl-poetry-line,
+.studio-lean-tsl .tsl-poetry-text[data-poetry-align="center"] .tsl-poetry-line {
+    text-align: center;
+}
+
+.tsl-root .tsl-poetry-text[data-poetry-align="right"] .tsl-poetry-line,
+.studio-lean-tsl .tsl-poetry-text[data-poetry-align="right"] .tsl-poetry-line {
+    text-align: right;
 }
 
 /* Pages: a drop-cap paragraph contains its floated cap, so a short first fragment is
